@@ -1,17 +1,16 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ragdoll Physics</title>
-<link rel="manifest" href="manifest.webmanifest">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:sans-serif;color:#fff}
 canvas{display:block;width:100%;height:100%}
-#vr{position:fixed;right:10px;bottom:10px;padding:12px 18px;background:#7a0b0b;color:#fff;border:0;border-radius:6px;font-size:16px}
-#help{position:fixed;left:8px;bottom:8px;font-size:12px;background:#0008;padding:6px 8px;border-radius:6px;max-width:70%}
-#dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:3px;background:#fff}
+#vr{position:fixed;left:50%;top:60%;transform:translate(-50%,-50%);padding:22px 40px;background:#7a0b0b;color:#fff;border:0;border-radius:10px;font:bold 28px sans-serif}
+#help{position:fixed;left:0;right:0;top:32%;text-align:center;text-shadow:0 2px 6px #000}
+#help b{display:block;font-size:44px;margin-bottom:8px}
 </style></head><body>
-<canvas id="c"></canvas><div id="dot"></div>
+<canvas id="c"></canvas>
+<div id="help"><b>RAGDOLL PHYSICS</b>You need a VR headset.<br>Trigger = press, grip = grab, A = bandage, right stick = turn.<br>Move by pushing off with your hands.</div>
 <button id="vr">ENTER VR</button>
-<div id="help">PC test mode: click to lock mouse (Esc to free). WASD move, Space jump, left click = press / swing knife (hold Shift = fast slice), E = grab / let go, mouse wheel = reach in and out (pull), H = bandage, M = mute mic.<br>VR: trigger = press, grip = grab, A = bandage, right stick = turn.</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 "use strict";
@@ -311,26 +310,13 @@ function wakeAudio(){if(AC&&AC.state==='suspended')AC.resume();for(const v of ca
 addEventListener('mousedown',wakeAudio);
 
 /* ---------- movement and input ---------- */
-const keys={},handDir=[[0,0,-1],[0,0,-1]];let anchor=[null,null],reach=.7,swing=0,grabbing=false,clickQueued=false,padCool=0,turnReady=true;
+const handDir=[[0,0,-1],[0,0,-1]];let anchor=[null,null],padCool=0,turnReady=true;
 const ctrl=[{trig:0,grip:0,a:0},{trig:0,grip:0,a:0}];
 function bodySpheres(){return[[me.head,.17],[add(me.head,[0,-.55,0]),.2]]}
 function collideBody(dt){for(let i=0;i<2;i++){const[p,r]=bodySpheres()[i],h=pushOut(p,r);if(!h.n)continue;const d=sub(h.p,p);me.rig=add(me.rig,d);me.head=add(me.head,d);me.hands=me.hands.map(x=>add(x,d));
   const into=dot(me.vel,h.n);if(into<0){impact(-into,-1);me.vel=sub(me.vel,mul(h.n,into))}if(h.n[1]>.7){me.grounded=true;me.vel[0]*=.85;me.vel[2]*=.85}}
  for(const q of others.values()){if(q.inj.dead||me.inj.dead)continue;const d=sub(me.head,q.head);d[1]=0;const l=len(d);if(l<.36&&l>.01&&Math.abs(me.head[1]-q.head[1])<.7){const push=mul(d,(.36-l)/l/2);me.rig=add(me.rig,push);me.head=add(me.head,push)}}}
 function pads(){if(now<padCool)return;for(const pd of PADS)if(Math.hypot(me.head[0]-pd.p[0],me.head[2]-pd.p[2])<1.3&&me.head[1]<2){padCool=now+2;me.rig=pd.off.slice();me.vel=[0,0,0];anchor=[null,null];sfx('heal')}}
-function movePC(dt){me.head=add(me.rig,[0,1.5,0]);
- me.fwd=rotY([0,Math.sin(me.pitch),-Math.cos(me.pitch)],me.yaw);const right=rotY([1,0,0],me.yaw),up=cross(right,me.fwd),flat=rotY([0,0,-1],me.yaw);
- let m=[0,0,0];if(keys.KeyW)m=add(m,flat);if(keys.KeyS)m=sub(m,flat);if(keys.KeyD)m=add(m,right);if(keys.KeyA)m=sub(m,right);m=mul(norm(m),len(m)?3.5:0);
- if(!me.inj.dead){me.vel[0]=lerp(me.vel,m,me.grounded?.3:.04)[0];me.vel[2]=lerp(me.vel,m,me.grounded?.3:.04)[2];if(keys.Space&&me.grounded)me.vel[1]=4.5}
- me.vel[1]-=9.8*dt;const steps=Math.ceil(len(me.vel)*dt/.1)||1;me.grounded=false;
- for(let i=0;i<steps;i++){const d=mul(me.vel,dt/steps);me.rig=add(me.rig,d);me.head=add(me.head,d);collideBody(dt)}
- swing=Math.max(0,swing-dt);const sw=swing>0?Math.sin((1-swing/swing0)*Math.PI*2)*.6:0;
- const aim=add(add(me.head,mul(me.fwd,reach)),mul(right,sw));
- const holding=me.held[1]&&!me.grab[1];
- me.hands[1]=holding?add(add(add(me.head,mul(me.fwd,reach*.75)),mul(right,.18+sw)),mul(up,-.22)):me.grab[1]||grabbing?aim:add(add(add(me.head,mul(me.fwd,reach)),mul(right,.08)),mul(up,-.12));
- me.hands[0]=add(add(add(me.head,mul(me.fwd,.5)),mul(right,-.22)),mul(up,-.25));
- handDir[1]=norm(add(me.fwd,mul(right,-sw)));handDir[0]=me.fwd.slice()}
-let swing0=.5;
 function moveVR(dt,frame){const ref=xrSpace,vp=frame.getViewerPose(ref);if(!vp)return;const t=vp.transform;
  const local=[t.position.x,t.position.y,t.position.z];const w=v=>add(me.rig,rotY(v,me.yaw));me.headLocal=local;me.head=w(local);
  const q=t.orientation,qf=(o,v)=>{const u=[o.x,o.y,o.z],c=cross(u,v);return add(v,add(mul(c,2*o.w),mul(cross(u,c),2)))};me.fwd=rotY(qf(q,[0,0,-1]),me.yaw);
@@ -351,18 +337,6 @@ function moveVR(dt,frame){const ref=xrSpace,vp=frame.getViewerPose(ref);if(!vp)r
   if(a){if(dot(sub(tip,a.p),a.n)>.03||dist(tip,a.p)>.9)anchor[s]=null;else deltas.push(sub(a.p,tip))}
   else{const h=pushOut(tip,.08);if(h.n){const sp=-dot(me.vel,h.n);if(sp>0)impact(sp,s);anchor[s]={p:h.p,n:h.n};deltas.push(sub(h.p,tip))}}}
  if(deltas.length){shift(mul(deltas.reduce(add),1/deltas.length));collideBody(dt);const v=mul(sub(me.rig,start),1/Math.max(dt,.001));me.vel=lerp(me.vel,len(v)>9?mul(v,9/len(v)):v,.5)}}
-addEventListener('keydown',e=>{keys[e.code]=true;
- if(screen!=='game'||e.repeat)return;
- if(e.code==='KeyM')toggleMic();
- if(e.code==='KeyE'){if(me.held[1]||me.grab[1]){grabEnd(1);grabbing=false}else{
-   // reach out along the crosshair to whatever is closest to it
-   for(let d=.4;d<=2.2;d+=.1){me.hands[1]=add(me.head,mul(me.fwd,d));grabStart(1);if(me.held[1]||me.grab[1]){reach=d;break}}}}});
-addEventListener('keyup',e=>keys[e.code]=false);
-canvas.addEventListener('mousedown',e=>{if(e.button!==0)return;if(document.pointerLockElement!==canvas){const r=canvas.requestPointerLock&&canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{});return}
- const hv=rayPanels(me.head,me.fwd);if(hv){hv.b.act();sfx('click')}else if(me.held[1]&&item(me.held[1]).type==='knife'){swing0=swing=keys.ShiftLeft||keys.ShiftRight?.22:.9}});
-addEventListener('mousemove',e=>{if(document.pointerLockElement!==canvas)return;me.yaw-=e.movementX*.0025;me.pitch=clamp(me.pitch-e.movementY*.0025,-1.5,1.5)});
-addEventListener('wheel',e=>{reach=clamp(reach-Math.sign(e.deltaY)*.12,.3,2.4)});
-
 /* ---------- drawing ---------- */
 const inner=(a,b)=>{if(!settings.splat)return;const d=norm(sub(b,a));rod(a,add(a,mul(d,.09)),.022,METAL);for(let i=0;i<3;i++){const o=[Math.sin(i*2.1)*.035,Math.cos(i*2.1)*.035,.01];rod(add(a,mul(o,.6)),add(add(a,mul(d,.07)),o),.007,WIRES[i])}ball(a,.045,PAINT)};
 function wires(a,b){if(!settings.splat)return;for(let i=0;i<3;i++){const o=[Math.sin(i*2.1)*.03,Math.cos(i*2.1)*.03,0],mid=add(lerp(a,b,.5),[o[0],o[1]-.12*Math.max(0,1-dist(a,b)),o[2]]);rod(add(a,o),mid,.008,WIRES[i]);rod(mid,add(b,o),.008,WIRES[i])}}
@@ -418,9 +392,10 @@ function renderView(proj,view,vp,target,eye){
   if(!me.inj.dead||!me.inj.flat)drawPlayer(me,true);
   for(const s of[0,1]){const g=me.grab[s];if(g&&g.stretch>.15&&g.pt)wires(g.pt,me.hands[s])}}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ if(!xrSession)return; // on a flat screen only the blurred map shows
  overlay();
- if(menu)for(const s of[0,1]){if(!xrSession&&s===0)continue;ball(me.hands[s],.05,[.05,.05,.05])}
- for(const s of[0,1]){if(!xrSession)break;const r=rayPanels(me.hands[s],handDir[s]);if(menu||r)rod(me.hands[s],add(me.hands[s],mul(handDir[s],r?r.t:2)),.004,[1,.15,.15],0)}
+ if(menu)for(const s of[0,1]){ball(me.hands[s],.05,[.05,.05,.05])}
+ for(const s of[0,1]){const r=rayPanels(me.hands[s],handDir[s]);if(menu||r)rod(me.hands[s],add(me.hands[s],mul(handDir[s],r?r.t:2)),.004,[1,.15,.15],0)}
  if(!menu){const camR=[view[0],view[4],view[8]],camU=[view[1],view[5],view[9]];
   // names and mic pictures are turned to face whoever is looking
   const icon=(c,size)=>draw(QUAD,basis(mul(camR,size),mul(camU,size),cross(camR,camU),c),[1,1,1],0,micTex);
@@ -438,19 +413,17 @@ function step(t,frame){
  const menu=screen!=='game';
  if(menu&&!wasMenu){me.rig=add(menuAt,[0,0,0]);me.vel=[0,0,0];me.yaw=0;me.pitch=0;anchor=[null,null];me.held=[null,null];me.grab=[null,null];for(const it of items)if(it.holder===me.id)it.holder=null}
  wasMenu=menu;
- if(frame)moveVR(dt,frame);
- else if(menu){me.head=add(menuAt,[0,1.5,0]);me.fwd=rotY([0,Math.sin(me.pitch),-Math.cos(me.pitch)],me.yaw);me.hands=[add(me.head,[-.3,-.4,-.4]),add(me.head,[.3,-.4,-.5])];handDir[1]=me.fwd}
- else movePC(dt);
- if(!menu){pads();if(me.rig[1]<-10)respawn();updateGrabs(dt);updateKnives(dt);useBandage(xrSession?[ctrl[0].a,ctrl[1].a]:[false,keys.KeyH],dt);updateBody(dt);
+ if(!frame)return; // the game only runs inside a headset
+ moveVR(dt,frame);
+ if(!menu){pads();if(me.rig[1]<-10)respawn();updateGrabs(dt);updateKnives(dt);useBandage([ctrl[0].a,ctrl[1].a],dt);updateBody(dt);
   for(const p of[me,...others.values()]){reactTo(p);drips(p,dt)}updateTalking();sendState(dt);updateVoice()}
  updateItems(dt);updateFx(dt);
- hover=xrSession?[0,1].map(s=>{const r=rayPanels(me.hands[s],handDir[s]);return r&&r.key}):[(rayPanels(me.head,me.fwd)||{}).key,null];
+ hover=[0,1].map(s=>{const r=rayPanels(me.hands[s],handDir[s]);return r&&r.key});
 }
 function flat(t){if(xrSession)return;requestAnimationFrame(flat);step(t);
  const dpr=Math.min(devicePixelRatio,1.5),w=Math.round(canvas.clientWidth*dpr),h=Math.round(canvas.clientHeight*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  const asp=w/h,fov=asp<1.4?2*Math.atan(Math.tan(.78)/asp):1.25;
- renderView(persp(Math.min(fov,2),asp,.05,300),viewMat(me.head,me.yaw,me.pitch),{x:0,y:0,width:w,height:h},null,me.head);
- document.getElementById('dot').style.display=''}
+ renderView(persp(Math.min(fov,2),asp,.05,300),viewMat([0,14,14],0,-.5),{x:0,y:0,width:w,height:h},null,[0,14,14])}
 function xrLoop(t,frame){const s=frame.session;s.requestAnimationFrame(xrLoop);step(t,frame);
  const layer=s.renderState.baseLayer,pose=frame.getViewerPose(xrSpace);if(!pose)return;
  gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -458,11 +431,11 @@ function xrLoop(t,frame){const s=frame.session;s.requestAnimationFrame(xrLoop);s
   const c=Math.cos(me.yaw),sn=Math.sin(me.yaw),r=me.rig;
   const rigInv=[c,0,sn,0,0,1,0,0,-sn,0,c,0,-(c*r[0]-sn*r[2]),-r[1],-(sn*r[0]+c*r[2]),1];
   renderView(v.projectionMatrix,mm(v.transform.inverse.matrix,rigInv),layer.getViewport(v),layer.framebuffer,eye)}}
-document.getElementById('vr').onclick=async()=>{const b=document.getElementById('vr');try{
+document.getElementById('vr').onclick=async()=>{const b=document.getElementById('vr');getMic();try{
  const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await gl.makeXRCompatible();s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl)});
  try{xrSpace=await s.requestReferenceSpace('local-floor')}catch(e){xrSpace=await s.requestReferenceSpace('local')}
- xrSession=s;s.addEventListener('end',()=>{xrSession=null;requestAnimationFrame(flat)});s.requestAnimationFrame(xrLoop)}
- catch(e){b.textContent='VR not available here';setTimeout(()=>b.textContent='ENTER VR',2500)}};
+ xrSession=s;screen='menu';s.addEventListener('end',()=>{xrSession=null;leave();screen='menu';requestAnimationFrame(flat)});s.requestAnimationFrame(xrLoop)}
+ catch(e){b.textContent='NO VR HEADSET FOUND';setTimeout(()=>b.textContent='ENTER VR',2500)}};
 requestAnimationFrame(flat);
 window.game={me,others,items,settings,sever,die,addCut,heal,impact,joinRoom,panels,get screen(){return screen},set screen(v){screen=v},get status(){return status},get room(){return room}};
 </script></body></html>
