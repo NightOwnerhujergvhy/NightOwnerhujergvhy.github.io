@@ -29,7 +29,7 @@ return[r[0],u[0],b[0],0,r[1],u[1],b[1],0,r[2],u[2],b[2],0,-dot(r,p),-dot(u,p),-d
 
 /* ---------- renderer ---------- */
 const canvas=document.getElementById('c');
-const gl=canvas.getContext('webgl',{antialias:true,xrCompatible:true});
+const gl=canvas.getContext('webgl',{antialias:true,xrCompatible:true,stencil:true});
 function prog(vs,fs){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(h);gl.attachShader(p,h)}gl.bindAttribLocation(p,0,'p');gl.bindAttribLocation(p,1,'n');gl.linkProgram(p);return p}
 const P=prog(`attribute vec3 p,n;uniform mat4 vp,m;varying vec3 N;varying vec2 uv;varying float d;varying vec2 g;void main(){vec4 w=m*vec4(p,1.);g=w.xz*.5;gl_Position=vp*w;N=normalize(mat3(m)*n);uv=p.xy+.5;d=gl_Position.w;}`,
 `precision mediump float;uniform vec4 col;uniform float lit,tex;uniform sampler2D s;varying vec3 N;varying vec2 uv;varying float d;varying vec2 g;void main(){vec4 c=col;if(lit>1.5)c.rgb*=texture2D(s,g).rgb;if(tex>.5){c=texture2D(s,vec2(uv.x,1.-uv.y));if(c.a<.05)discard;}if(lit>.5){c.rgb*=.55+.45*max(dot(N,normalize(vec3(.4,1.,.3))),0.);c.rgb=mix(c.rgb,vec3(.55,.68,.8),clamp((d-35.)/110.,0.,.8));}gl_FragColor=c;}`);
@@ -83,6 +83,8 @@ const TOWERS=[]; // skyscrapers: the same city for every player
 const SHADES=[[.3,.38,.5],[.55,.56,.6],[.42,.3,.32],[.22,.42,.45],[.62,.55,.42],[.28,.28,.36]];
 for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++){if(Math.abs(a)<2&&Math.abs(b)<2)continue;
  const n=Math.abs(a*37+b*91+a*b*13),w=7+n%4,d=7+(n>>2)%4,h=14+(n*7)%34;solid(a*23,0,b*23,w,h,d,SHADES[n%SHADES.length]);TOWERS.push(SOLIDS[SOLIDS.length-1])}
+solid(-2.9,0,.7,.1,2.6,.1,[.12,.12,.14]);solid(-1.1,0,.7,.1,2.6,.1,[.12,.12,.14]);solid(-2,0,.7,1.7,.25,.1,[.12,.12,.14]);solid(-2,2.35,.7,1.7,.25,.1,[.12,.12,.14]);
+solid(-2,.25,.7,1.7,2.1,.06,[0,0,0]);SOLIDS[SOLIDS.length-1].hide=true; // the glass cannot be walked through
 solid(24,0,0,6,52,6,[.55,.25,.55]);TOWERS.push(SOLIDS[SOLIDS.length-1]);solid(24,52,0,7,.3,7,[.9,.2,.2]);solid(24,22,-5,6,.3,4,[.8,.8,.2]); // tower with a ledge at 22 m
 const PADS=[{p:[10,0,0],off:[24,52.4,0],label:'TOWER TELEPORT'}];
 function pushOut(p,r){let n=null;for(const b of SOLIDS){const c=[clamp(p[0],b.min[0],b.max[0]),clamp(p[1],b.min[1],b.max[1]),clamp(p[2],b.min[2],b.max[2])],d=sub(p,c),l=len(d);
@@ -90,13 +92,13 @@ if(l>=r)continue;if(l>1e-6){n=mul(d,1/l);p=add(c,mul(n,r))}else{let best=1e9,ax=
 
 /* ---------- state ---------- */
 const COLORS={orange:[1,.6,0],red:[.9,.08,.08],cyan:[0,.9,.95],blue:[.1,.25,.95],yellow:[1,.92,.1],lime:[.65,1,.1],green:[.05,.55,.15],pink:[1,.55,.75],magenta:[.95,0,.8],purple:[.5,.15,.8],white:[.95,.95,.95],brown:[.5,.3,.12],black:[.1,.1,.11]};
-const PAINT=[1,.45,0],METAL=[.72,.75,.8],WIRES=[[.1,.5,1],[1,.85,0],[.15,.85,.3]];
+const PAINT=[.03,.03,.035],METAL=[.72,.75,.8],WIRES=[[.1,.5,1],[1,.85,0],[.15,.85,.3]];
 const settings={pvp:false,splat:true,tags:true,mic:true};
 try{Object.assign(settings,JSON.parse(localStorage.getItem('ra-set')||'{}'))}catch(e){}
 const store=()=>{try{localStorage.setItem('ra-set',JSON.stringify(settings));localStorage.setItem('ra-me',JSON.stringify([me.name,me.color]))}catch(e){}};
-const freshInj=()=>({sev:[null,null],brk:[null,null],cuts:[],patch:[],dead:false,flat:false});
+const freshInj=()=>({sev:[null,null],brk:[null,null],cuts:[],patch:[],dead:false,flat:false,chunks:[],core:false,coreAt:0,hchunk:0,bc:0,bcuts:[]});
 const me={id:'me',name:'',color:'orange',rig:[0,.3,4],yaw:0,pitch:0,vel:[0,0,0],headLocal:[0,1.5,0],head:[0,1.8,4],fwd:[0,0,-1],hands:[[-.3,1.2,3.6],[.3,1.2,3.6]],
-inj:freshInj(),chains:[null,null,null],paint:100,deadAt:0,held:[null,null],grab:[null,null],stains:[],local:true};
+inj:freshInj(),chains:[null,null,null],paint:100,hp:100,burnUntil:0,onFire:false,deadAt:0,held:[null,null],grab:[null,null],stains:[],local:true};
 try{const a=JSON.parse(localStorage.getItem('ra-me'));if(a){me.name=a[0];me.color=a[1]}}catch(e){}
 const others=new Map();
 let screen='menu',status='',room='',codeText='',now=0,xrSession=null;
@@ -104,14 +106,19 @@ let screen='menu',status='',room='',codeText='',now=0,xrSession=null;
 /* ---------- items ---------- */
 const items=[];
 for(let i=0;i<3;i++)items.push({id:'k'+i,type:'knife',home:[-3+i*.7,.3,-3]});
+for(let i=0;i<5;i++)items.push({id:'l'+i,type:'lighter',home:[-1.6+i*.4,.3,-4.4]});
+for(let i=0;i<2;i++)items.push({id:'w'+i,type:'saw',home:[3.6+i*.6,.3,-4.4]});
 for(let i=0;i<10;i++)items.push({id:'b'+i,type:'band',home:[1.5+(i%5)*.45,.3,-3-Math.floor(i/5)*.45]});
-for(const it of items){it.p=it.home.slice();it.v=[0,0,0];it.dir=[0,0,-1];it.holder=null;it.back=0}
+for(const it of items){it.p=it.home.slice();it.v=[0,0,0];it.dir=[0,0,-1];it.holder=null;it.back=0;it.lit=false;it.stuck=null}
 const item=id=>items.find(i=>i.id===id);
 
 /* ---------- arms ---------- */
 const SEG=.34;
+const bodyYaw=p=>p.by!==undefined?p.by:Math.atan2(-p.fwd[0],-p.fwd[2]);
+function smoothYaw(p,dt){const t=Math.atan2(-p.fwd[0],-p.fwd[2]);if(p.by===undefined)p.by=t;else{let d=t-p.by;d=Math.atan2(Math.sin(d),Math.cos(d));p.by+=d*Math.min(1,dt*5)}}
+const tcen=p=>add(p.head,[0,-.38,0]);
 function neckPos(p){return add(p.head,[0,-.2,0])}
-function shoulder(p,s){const f=norm([p.fwd[0],0,p.fwd[2]]),r=cross(f,[0,1,0]);return add(add(p.head,[0,-.32,0]),mul(r,s?.22:-.22))}
+function shoulder(p,s){const f=norm([p.fwd[0],0,p.fwd[2]]),r=cross(f,[0,1,0]);return add(add(p.head,[0,-.28,0]),mul(r,s?.22:-.22))}
 function armNodes(p,s){ // polyline: u 0=shoulder 1=elbow 2=hand
  const S=shoulder(p,s),H=p.hands[s],d=sub(H,S),L=len(d)||.01,n=mul(d,1/L),seg=Math.max(SEG,L/2);
  const f=norm([p.fwd[0],0,p.fwd[2]]),r=cross(f,[0,1,0]);let pole=add(mul(r,s?1:-1),add([0,-1,0],mul(f,-.6)));pole=norm(sub(pole,mul(n,dot(pole,n))));
@@ -130,52 +137,74 @@ function nearArm(p,pt,s){const nodes=armNodes(p,s),end=armEnd(p,s);let best={d:9
 const drops=[],splats=[],sparks=[];
 function spray(p,n,power=2.5){if(!settings.splat)return;for(let i=0;i<n&&drops.length<500;i++)drops.push({p:p.slice(),v:[(Math.random()-.5)*power,Math.random()*power,(Math.random()-.5)*power],t:3})}
 function spark(p,n=14){for(let i=0;i<n;i++)sparks.push({p:p.slice(),v:[(Math.random()-.5)*4,Math.random()*3,(Math.random()-.5)*4],t:.35})}
-function splat(p,n,r){if(!settings.splat)return;splats.push({p,n,r,t:40});if(splats.length>350)splats.shift()}
+function splat(p,n,r){if(!settings.splat)return;splats.push({p,n,r,t:240});if(splats.length>350)splats.shift()}
 function updateFx(dt){
  for(let i=drops.length-1;i>=0;i--){const d=drops[i];d.v[1]-=9.8*dt;d.p=add(d.p,mul(d.v,dt));d.t-=dt;let gone=d.t<0;
   const h=pushOut(d.p,.02);if(h.n){splat(h.p,h.n,.05+Math.random()*.09);gone=true}
-  else if(d.t<2.8)for(const q of[me,...others.values()]){if(q.inj.flat)continue;const c=add(q.head,[0,-.55,0]);if(dist(d.p,c)<.2){const o=sub(d.p,c);q.stains.push([o,.04+Math.random()*.04]);if(q.stains.length>25)q.stains.shift();gone=true;break}}
+  else if(d.t<2.8)for(const q of[me,...others.values()]){if(q.inj.flat)continue;const c=add(q.head,[0,-.4,0]);if(dist(d.p,c)<.2){const o=sub(d.p,c);q.stains.push([o,.04+Math.random()*.04]);if(q.stains.length>25)q.stains.shift();gone=true;break}}
   if(gone)drops.splice(i,1)}
  for(let i=sparks.length-1;i>=0;i--){const d=sparks[i];d.v[1]-=9.8*dt;d.p=add(d.p,mul(d.v,dt));if((d.t-=dt)<0)sparks.splice(i,1)}
- for(let i=splats.length-1;i>=0;i--)if((splats[i].t-=dt)<0)splats.splice(i,1)}
+ for(let i=splats.length-1;i>=0;i--){const q=splats[i];if((q.t-=dt)<0||(q.fire&&now>q.fire))splats.splice(i,1)}
+ // fire spreads along the oil
+ if((fireT+=dt)>.25){fireT=0;const burning=splats.filter(q=>q.fire>now);if(burning.length)for(const o of splats){if(o.fire>now)continue;for(const b of burning)if(dist(o.p,b.p)<.6){o.fire=b.fire;break}}}
+ for(let i=debris.length-1;i>=0;i--){const d=debris[i];d.v[1]-=9.8*dt;d.p=add(d.p,mul(d.v,dt));const h=pushOut(d.p,.05);if(h.n){d.p=h.p;d.v=mul(d.v,.4);d.v[1]=0}if((d.t-=dt)<0)debris.splice(i,1)}}
+let fireT=0;const debris=[];
+function touchFire(p){const t=tcen(p);for(const q of splats){if(!(q.fire>now))continue;if(q.n[1]>.7){if(Math.hypot(t[0]-q.p[0],t[2]-q.p[2])<q.r+.35&&t[1]-q.p[1]<1.6)return true}else if(dist(t,q.p)<.5)return true;for(const h of p.hands)if(dist(h,q.p)<q.r+.25)return true}return false}
+function spawnDebris(p,core){const c=tcen(p);debris.push({p:add(c,mul(norm([p.fwd[0],0,p.fwd[2]]),.12)),v:[(Math.random()-.5)*2+p.fwd[0],1.5,(Math.random()-.5)*2+p.fwd[2]],size:core?.07:.12,core,col:COLORS[p.color]||COLORS.orange,rot:Math.random()*6,t:90});if(debris.length>40)debris.shift()}
 
 /* ---------- damage (each player owns their own) ---------- */
 function makeChain(pts){return{n:pts.map(p=>({p:p.slice(),o:p.slice()})),l:pts.slice(1).map((p,i)=>dist(p,pts[i])),far:false}}
 function sever(s,u,wired=true){const I=me.inj;u=snapU(u);if(I.dead||(I.sev[s]&&I.sev[s].u<=u))return;
  const nodes=armNodes(me,s),pts=[pointAt(nodes,u),...nodes.filter(k=>k.u>u+.05).map(k=>k.p)];if(pts.length<2)return;
- I.sev[s]={u,at:now,wired};I.brk[s]=null;I.cuts=I.cuts.filter(c=>c.s!==s||c.u<u);I.patch=I.patch.filter(c=>c.s!==s||c.u<u);
+ I.sev[s]={u,at:now,wired,sealed:false};I.brk[s]=null;I.cuts=I.cuts.filter(c=>c.s!==s||c.u<u);I.patch=I.patch.filter(c=>c.s!==s||c.u<u);
  me.chains[s]=makeChain(pts);const out=norm(sub(pts[1],pts[0]));for(const k of me.chains[s].n)k.o=sub(k.p,mul(out,.025));me.grab[s]=null;dropItem(s)}
-function die(kind){const I=me.inj;if(I.dead)return;I.dead=true;me.deadAt=now;dropItem(0);dropItem(1);me.grab=[null,null];
+function unstick(){for(const it of items)if(it.stuck&&it.holder===me.id){it.stuck=null;it.holder=null;it.v=[0,0,0]}}
+function die(kind){const I=me.inj;if(I.dead)return;I.dead=true;me.deadAt=now;unstick();dropItem(0);dropItem(1);me.grab=[null,null];
  if(kind==='head'){const top=me.head,pts=[top];for(let i=1;i<=6;i++)pts.push(add(top,[0,-.11*i,0]));me.chains[2]=makeChain(pts);me.chains[2].n[0].o=sub(top,[0,.06,.03])}
  if(kind==='flat'){I.flat=true;for(const s of[0,1])if(!I.sev[s]){I.sev[s]={u:0,at:now,wired:false};const q=armNodes(me,s).map(k=>add(k.p,[0,.3,0]));me.chains[s]=makeChain(q);for(const k of me.chains[s].n)k.o=add(k.p,[(Math.random()-.5)*.2,-.08,(Math.random()-.5)*.2])}}}
 function addCut(s,u){const I=me.inj;if(I.dead||I.cuts.length>8||I.cuts.some(c=>c.s===s&&Math.abs(c.u-u)<.2))return;I.cuts.push({s,u});I.patch=I.patch.filter(c=>c.s!==s||Math.abs(c.u-u)>.2)}
-function heal(s,u){const I=me.inj;if(I.dead)return false;
- if(I.sev[s]){u=I.sev[s].u;I.sev[s]=null;me.chains[s]=null}else{const c=I.cuts.find(c=>c.s===s),b=I.brk[s];if(!c&&!b)return false;u=c?c.u:b.u;if(c)I.cuts.splice(I.cuts.indexOf(c),1);else I.brk[s]=null}
- I.patch.push({s,u,at:now});me.paint=100;sfx('heal');return true}
-function respawn(){me.inj=freshInj();me.chains=[null,null,null];me.paint=100;me.stains=[];me.rig=[(Math.random()-.5)*6,.3,2+Math.random()*3];me.vel=[0,0,0];anchor=[null,null]}
+function heal(s){const I=me.inj;if(I.dead)return false; // a bandage closes a cut or a leak. It never grows a lost arm back.
+ const ci=I.cuts.findIndex(c=>c.s===s);if(ci>=0){const u=I.cuts[ci].u;I.cuts.splice(ci,1);I.patch.push({s,u,at:now});sfx('heal');return true}
+ const v=I.sev[s];if(v&&!v.sealed){v.sealed=true;I.patch.push({s,u:v.u,at:now});sfx('heal');return true}return false}
+function addBodyCut(n){const I=me.inj;if(I.dead)return;I.bc+=n;I.bcuts.push({y:-.27-Math.random()*.2,a:(Math.random()-.5)*1.2});if(I.bcuts.length>8)I.bcuts.shift();if(I.bc>.5)die('cut')}
+function ripChunk(core){const I=me.inj;if(I.dead)return;
+ if(core&&!I.core&&I.chunks.includes(0)&&I.chunks.includes(1)){I.core=true;I.coreAt=now+3;return}
+ const free=[0,1,2,3].find(k=>!I.chunks.includes(k));if(free!==undefined)I.chunks.push(free)}
+function respawn(){me.inj=freshInj();me.chains=[null,null,null];me.paint=100;me.hp=100;me.burnUntil=0;unstick();me.stains=[];me.rig=[(Math.random()-.5)*6,.3,2+Math.random()*3];me.vel=[0,0,0];anchor=[null,null]}
 // a hit is applied by the player who owns the body; others send it over the network
 function applyHit(h){if(h.k==='cut')addCut(h.s,h.u);else if(h.k==='sever')sever(h.s,h.u);else if(h.k==='head')die('head');
- else if(h.k==='fix'){const b=me.inj.brk[h.s];if(b&&now-b.at<10){me.inj.brk[h.s]=null}}
+ else if(h.k==='fix'){const b=me.inj.brk[h.s];if(b&&now-b.at<30){me.inj.brk[h.s]=null}}
+ else if(h.k==='bcut')addBodyCut(h.n||.2)
+ else if(h.k==='chunk')ripChunk(h.core)
+ else if(h.k==='hchunk'){if(!me.inj.dead&&me.inj.hchunk<2)me.inj.hchunk++}
  else if(h.k==='wire'){const v=me.inj.sev[h.s];if(v)v.wired=false}
- else if(h.k==='heal')heal(h.s,h.u)}
+ else if(h.k==='heal')heal(h.s)}
 function hit(p,h){if(p===me)applyHit(h);else if(settings.pvp||h.k==='fix'||h.k==='heal')send({t:'hit',to:p.id,from:me.id,h})}
 function impact(speed,s){if(me.inj.dead)return;if(speed>30){die('flat');sfx('crunch')}else if(speed>18.5){if(s<0)s=me.hands[0][1]<me.hands[1][1]?0:1;const u=Math.random()<.5?.5:1.5;if(armEnd(me,s)>u){me.inj.brk[s]={u,at:now};sfx('crunch');if(Math.random()<.5)addCut(s,u)}}}
 
 // watch every body (mine and others) for new damage, and make the noise and mess
 function reactTo(p){const I=p.inj,o=p.seen||freshInj();
- for(const s of[0,1]){if(I.sev[s]&&(!o.sev[s]||I.sev[s].u<o.sev[s].u)){const q=pointAt(armNodes(p,s),I.sev[s].u);spray(q,45,4);spark(q);sfx('snap');sfx('splat')}
+ for(const s of[0,1]){if(I.sev[s]&&(!o.sev[s]||I.sev[s].u<o.sev[s].u)){const q=pointAt(armNodes(p,s),I.sev[s].u);spray(q,45,4);spark(q,45);sfx('snap');sfx('splat')}
   else if(o.sev[s]&&I.sev[s]&&o.sev[s].wired&&!I.sev[s].wired){spark(pointAt(armNodes(p,s),I.sev[s].u));sfx('snap')}
   if(I.brk[s]&&!o.brk[s]){sfx('crunch');spark(pointAt(armNodes(p,s),I.brk[s].u),8)}}
- if(I.cuts.length>o.cuts.length){const c=I.cuts[I.cuts.length-1];spray(pointAt(armNodes(p,c.s),c.u),8,1.5);sfx('splat')}
+ if(I.cuts.length>o.cuts.length){const c=I.cuts[I.cuts.length-1];spray(pointAt(armNodes(p,c.s),c.u),8,1.5);spark(pointAt(armNodes(p,c.s),c.u),12);sfx('splat')}
  if(I.dead&&!o.dead){sfx('crunch');spray(neckPos(p),90,5);spark(neckPos(p),30);
   if(I.flat){const f=[p.head[0],p.head[1]-.7,p.head[2]],g=pushOut([f[0],f[1]-.05,f[2]],.12);splat(g.n?g.p:f,[0,1,0],1.8);spray(f,160,8)}}
+ if(I.chunks.length>o.chunks.length||(I.core&&!o.core)){const c=tcen(p);spray(c,40,4);spark(c,25);sfx('crunch');spawnDebris(p,I.core&&!o.core)}
+ if(I.hchunk>(o.hchunk||0)){spark(p.head,18);spray(p.head,20,3);sfx('crunch')}
+ if(I.bc>(o.bc||0)){spark(tcen(p),12);spray(tcen(p),12,2);sfx('splat')}
  p.seen=JSON.parse(JSON.stringify(I))}
-function drips(p,dt){const I=p.inj;if(I.flat)return;for(const s of[0,1]){const v=I.sev[s];if(v&&Math.random()<dt*14)spray(pointAt(armNodes(p,s),v.u),v.wired?3:1,v.wired?2.5:.8)}
- for(const c of I.cuts)if(Math.random()<dt*3)spray(pointAt(armNodes(p,c.s),c.u),1,.3);
+function drips(p,dt){const I=p.inj;if(I.flat)return;for(const s of[0,1]){const v=I.sev[s];if(v&&!v.sealed){const q=pointAt(armNodes(p,s),v.u);if(Math.random()<dt*14)spray(q,v.wired?3:1,v.wired?2.5:.8);if(Math.random()<dt*5)spark(q,3)}}
+ for(const c of I.cuts){const q=pointAt(armNodes(p,c.s),c.u);if(Math.random()<dt*3)spray(q,1,.3);if(Math.random()<dt*1.5)spark(q,2)}
+ for(const k of I.chunks)if(Math.random()<dt*4)spray(tcen(p),1,.6);
  if(I.dead&&Math.random()<dt*20)spray(neckPos(p),3,3)}
 function updateBody(dt){const I=me.inj;
  if(I.dead){if(now-me.deadAt>5)respawn()}
- else{me.paint-=dt*(I.cuts.length*.6+I.sev.filter(v=>v).length*2);if(me.paint<=0)die('leak');if(!I.cuts.length&&!I.sev[0]&&!I.sev[1])me.paint=Math.min(100,me.paint+dt*8)}
+ else{const leak=I.cuts.length*.6+I.sev.filter(v=>v&&!v.sealed).length*2+I.chunks.length*1.5+(I.core?3:0)+I.bcuts.length*.5;
+  me.paint-=dt*leak;if(me.paint<=0)die('leak');if(!leak)me.paint=Math.min(100,me.paint+dt*4);
+  if(I.coreAt&&now>I.coreAt)die('core');
+  let burning=now<me.burnUntil,n=0;for(const c of I.cuts)if(c.burn){if(now>c.until)c.burn=false;else{burning=true;n++}}
+  me.onFire=burning;if(burning)me.hp-=dt*(8+4*n);if(me.hp<=0)die('burn')}
  I.patch=I.patch.filter(c=>now-c.at<62);
  for(let i=0;i<3;i++){const c=me.chains[i];if(!c)continue;
   const v=i<2?I.sev[i]:null,stump=i<2&&v?pointAt(armNodes(me,i),v.u):null;
@@ -190,16 +219,17 @@ function updateBody(dt){const I=me.inj;
    else if(d>1.5){v.wired=false}}}}
 
 /* ---------- grabbing, knives, bandages ---------- */
-function dropItem(s,vel){const id=me.held[s];if(!id)return;me.held[s]=null;const it=item(id);it.holder=null;it.v=vel||[0,0,0];send({t:'drop',id,p:it.p,v:it.v,from:me.id})}
+function dropItem(s,vel){const id=me.held[s];if(!id)return;me.held[s]=null;const it=item(id);it.holder=null;it.lit=false;it.v=vel||[0,0,0];send({t:'drop',id,p:it.p,v:it.v,from:me.id})}
 const handVel=[[0,0,0],[0,0,0]],lastHand=[null,null],lastTip=[null,null];
 function grabStart(s){const I=me.inj,h=me.hands[s];if(I.dead||I.sev[s]||me.held[s]||me.grab[s])return;
- for(const it of items)if(!it.holder&&it.back<=now&&dist(it.p,h)<.4){it.holder=me.id;me.held[s]=it.id;send({t:'take',id:it.id,from:me.id});sfx('click');return}
+ for(const it of items)if((!it.holder||(it.stuck&&it.holder===me.id))&&it.back<=now&&dist(it.p,h)<.4){if(it.stuck){it.stuck=null;spray(it.p,10,1.5);spark(it.p,6)}it.holder=me.id;me.held[s]=it.id;send({t:'take',id:it.id,from:me.id});sfx('click');return}
  const all=[me,...others.values()];let best={d:.2};
  for(const p of all){
   p.chains.forEach((c,i)=>{if(c)(c.n||c).forEach((k,j)=>{const d=dist(k.p||k,h);if(d<best.d+.05)best={d:Math.max(0,d-.05),loose:1,p,i,j}})});
   if(p.inj.dead)continue;
   for(const a of[0,1]){if(p===me&&a===s)continue;const n=nearArm(p,h,a);if(n.d<best.d)best={d:n.d,p,a,u:n.u}}
-  const d=dist(h,p.head)-.14;if(p!==me&&d<best.d)best={d,p,head:1}}
+  const d=dist(h,p.head)-.14;if(d<best.d)best={d,p,head:1};
+  const d2=dist(h,tcen(p))-.17;if(d2<best.d)best={d:d2,p,body:1,chest:dist(h,add(p.head,[0,-.3,0]))<.15}}
  if(best.p){me.grab[s]=best;sfx('click')}}
 function grabEnd(s){if(me.held[s])dropItem(s,mul(handVel[s],1.2));me.grab[s]=null}
 function updateGrabs(dt){for(const s of[0,1]){const h=me.hands[s];
@@ -207,9 +237,12 @@ function updateGrabs(dt){for(const s of[0,1]){const h=me.hands[s];
  const g=me.grab[s];if(!g)continue;const p=g.p===me?me:others.get(g.p.id);if(!p){me.grab[s]=null;continue}g.p=p;
  if(g.loose){if(!p.chains[g.i]){me.grab[s]=null;continue}
   if(p===me)me.chains[g.i].held={i:g.j,p:h.slice(),at:now};else send({t:'move',to:p.id,i:g.i,j:g.j,p:h,from:me.id});continue}
- if(g.head){if(dist(h,p.head)>.55){hit(p,{k:'head'});me.grab[s]=null}continue}
+ if(g.head){const d=dist(h,p.head);if(d>.55){hit(p,{k:'head'});me.grab[s]=null}else if(d>.3&&!g.chunked){g.chunked=true;hit(p,{k:'hchunk'})}continue}
+ if(g.body){if(dist(h,tcen(p))>.55){hit(p,{k:'chunk',core:!!g.chest});me.grab[s]=null}continue}
  const pt=pointAt(armNodes(p,g.a),Math.min(g.u,armEnd(p,g.a))),pull=dist(h,pt),b=p.inj.brk[g.a];g.stretch=pull;g.pt=pt;
- if(b&&Math.abs(b.u-g.u)<.8){if(pull>.3){hit(p,{k:'fix',s:g.a});me.grab[s]=null;sfx('crunch')}}
+ // a broken part: push it back in toward the body to fix it, pull it away from the body and it rips off
+ const sh=shoulder(p,g.a),inward=dist(pt,sh)-dist(h,sh);
+ if(b&&Math.abs(b.u-g.u)<.8){if(inward>.2){hit(p,{k:'fix',s:g.a});me.grab[s]=null;sfx('crunch')}else if(inward<-.28){hit(p,{k:'sever',s:g.a,u:b.u});me.grab[s]=null}}
  else if(pull>.42){hit(p,{k:'sever',s:g.a,u:g.u});me.grab[s]=null}}}
 function updateKnives(dt){for(const s of[0,1]){const it=me.held[s]&&item(me.held[s]);if(!it||it.type!=='knife'){lastTip[s]=null;continue}
  const tip=add(it.p,mul(it.dir,.38)),rel=sub(tip,me.rig),speed=lastTip[s]?dist(rel,lastTip[s])/Math.max(dt,.001):0;lastTip[s]=rel;
@@ -220,16 +253,30 @@ function updateKnives(dt){for(const s of[0,1]){const it=me.held[s]&&item(me.held
    if(v&&v.wired&&c){const k=c.n?c.n[0].p:c[0],st=pointAt(armNodes(p,a),v.u);if(pts.some(q=>segDist(q,st,k).d<.08)){hit(p,{k:'wire',s:a});p.safeUntil=now+.3;continue}}
    let best={d:9};for(const q of pts){const n=nearArm(p,q,a);if(n.d<best.d)best=n}
    if(best.d<.07){hit(p,{k:fast?'sever':'cut',s:a,u:best.u});p.safeUntil=now+.5;break}}
-  if(p!==me&&pts.some(q=>dist(q,neckPos(p))<.12)&&fast){hit(p,{k:'head'});p.safeUntil=now+1}}}}
+  if(p!==me&&pts.some(q=>dist(q,neckPos(p))<.12)&&fast){hit(p,{k:'head'});p.safeUntil=now+1}
+  if(!(p.bodyCool>now)){const t0=add(p.head,[0,-.24,0]),t1=add(p.head,[0,-.5,0]);let dn=9;for(const q of pts)dn=Math.min(dn,segDist(q,t0,t1).d);
+   if(dn<.1){if(fast){hit(p,{k:'bcut',n:.2});p.bodyCool=now+.6}
+    else if(p===me&&speed>1.2){const by=bodyYaw(me);it.stuck={o:rotY(sub(it.p,tcen(me)),-by),d:rotY(it.dir,-by)};me.held[s]=null;it.holder=me.id;lastTip[s]=null;me.bodyCool=now+.6;addBodyCut(.1);spray(it.p,8,1.5);spark(it.p,8);sfx('crunch');break}}}}}}
+// saw and lighter
+const sawT=[0,0];
+function updateTools(dt){for(const s of[0,1]){const it=me.held[s]&&item(me.held[s]);if(!it||(it.type!=='lighter'&&it.type!=='saw')){sawT[s]=0;continue}
+ const on=!!ctrl[s].a&&!me.inj.dead;it.lit=on;if(!on){sawT[s]=0;continue}
+ if(it.type==='lighter'){const tip=add(it.p,mul(it.dir,.1));
+  for(const q of splats)if(dist(tip,q.p)<.3&&!(q.fire>now))q.fire=now+120;
+  for(const c of me.inj.cuts){const q=pointAt(armNodes(me,c.s),c.u);if(!c.burn&&dist(tip,q)<.12){c.burn=true;c.until=now+12;spark(q,8)}}}
+ else{const blade=add(it.p,mul(it.dir,.15));let touch=false;
+  for(const p of[me,...others.values()]){if(p.inj.dead||(p!==me&&!settings.pvp))continue;for(const a of[0,1]){if(p===me&&a===s)continue;const n=nearArm(p,blade,a);
+   if(n.d<.12&&armEnd(p,a)>n.u){touch=true;sawT[s]+=dt;spark(blade,2);if(Math.random()<dt*10)spray(blade,1,1.5);if(sawT[s]>.6){hit(p,{k:'sever',s:a,u:n.u});sawT[s]=0;sfx('crunch')}}}}
+  if(!touch)sawT[s]=0}}}
 let healT=0;
 function useBandage(held,dt){let any=false;for(const s of[0,1]){const it=me.held[s]&&item(me.held[s]);if(!held[s]||!it||it.type!=='band')continue;
- let target=null;for(const p of[me,...others.values()])for(const a of[0,1]){if(p===me&&a===s)continue;const I=p.inj;if(I.dead||!(I.sev[a]||I.brk[a]||I.cuts.some(c=>c.s===a)))continue;
+ let target=null;for(const p of[me,...others.values()])for(const a of[0,1]){if(p===me&&a===s)continue;const I=p.inj;if(I.dead||!((I.sev[a]&&!I.sev[a].sealed)||I.cuts.some(c=>c.s===a)))continue;
   const d=Math.min(nearArm(p,it.p,a).d,dist(it.p,shoulder(p,a)));if(d<.3)target={p,a}}
  if(!target)continue;any=true;healT+=dt;if(healT>.7){healT=0;hit(target.p,{k:'heal',s:target.a});const id=it.id;me.held[s]=null;usedBand(id);send({t:'used',id,from:me.id})}}
  if(!any)healT=0}
 function usedBand(id){const it=item(id);it.holder=null;it.back=now+20;it.p=it.home.slice();it.v=[0,0,0]}
 function updateItems(dt){for(const it of items){
- if(it.holder===me.id){const s=me.held.indexOf(it.id);if(s<0){it.holder=null;continue}it.p=me.hands[s].slice();it.dir=handDir[s].slice()}
+ if(it.holder===me.id){if(it.stuck){const by=bodyYaw(me);it.p=add(tcen(me),rotY(it.stuck.o,by));it.dir=rotY(it.stuck.d,by);continue}const s=me.held.indexOf(it.id);if(s<0){it.holder=null;continue}it.p=me.hands[s].slice();it.dir=handDir[s].slice()}
  else if(!it.holder){it.v[1]-=9.8*dt;it.p=add(it.p,mul(it.v,dt));const h=pushOut(it.p,.07);if(h.n){it.p=h.p;it.v=mul(it.v,.5);it.v[1]=0;it.dir=norm([it.dir[0],0,it.dir[2]||.1])}
   if(it.p[1]<-5){it.p=it.home.slice();it.v=[0,0,0]}}}}
 
@@ -238,7 +285,7 @@ let hover=[null,null];
 const btn=(label,x,y,w,h,act)=>({label,x,y,w,h,act});
 function panel(c,yaw,buttons,tilt=0){const right=rotY([1,0,0],yaw),up=rotY([0,Math.cos(tilt),-Math.sin(tilt)],yaw);return{c,right,up,n:cross(right,up),buttons}}
 let menuAt=[0,14,0];
-const LOG='UPDATE LOG\nv0.1  first version\narm movement, room codes\nrobot damage, knives\nbandages\ncity map, tower teleport\nvoice chat\ntalking mic icon';
+const LOG='UPDATE LOG\nv0.2 oil, sparks, fire\nsaw, lighters, mirror\nbody chunks and ribs\nstuck knives, hp and oil bars';
 function keyboard(target,onOK){const out=[];['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM'].forEach((row,r)=>[...row].forEach((ch,i)=>out.push(btn(ch,(i-(row.length-1)/2)*.15,-r*.15,.135,.135,()=>target(ch)))));
  out.push(btn('DELETE',-.3,-.62,.4,.13,()=>target(null)),btn(onOK[0],.3,-.62,.4,.13,onOK[1]));return out}
 function panels(){
@@ -280,7 +327,7 @@ function freeItems(id){for(const it of items)if(it.holder===id)it.holder=null}
 function receive(m){
  if(m.t==='s'){let p=others.get(m.from);if(!p){p={id:m.from,stains:[],seen:m.inj};others.set(m.from,p)}
   for(const k of['name','color','head','fwd','hands','inj','chains','rig','talking'])p[k]=m[k];
-  for(const[id,pos,dir]of m.held){const it=item(id);it.holder=m.from;it.p=pos;it.dir=dir}}
+  for(const[id,pos,dir,lit]of m.held){const it=item(id);it.holder=m.from;it.p=pos;it.dir=dir;it.lit=!!lit}}
  else if(m.t==='bye'){others.delete(m.id);endCall(m.id);freeItems(m.id)}
  else if(m.t==='take'){item(m.id).holder=m.from;const s=me.held.indexOf(m.id);if(s>=0)me.held[s]=null}
  else if(m.t==='drop'){const it=item(m.id);it.holder=null;it.p=m.p;it.v=m.v}
@@ -290,7 +337,7 @@ function receive(m){
 let netT=0;
 function sendState(dt){if(!room||(netT+=dt)<.05)return;netT=0;
  // times are sent as ages, because every computer has its own clock
- send({t:'s',from:me.id,name:me.name,color:me.color,head:me.head,fwd:me.fwd,hands:me.hands,rig:me.rig,talking:me.talking,inj:me.inj,chains:me.chains.map(c=>c&&c.n.map(k=>k.p)),held:me.held.map((id,s)=>id&&[id,me.hands[s],handDir[s]]).filter(Boolean)})}
+ send({t:'s',from:me.id,name:me.name,color:me.color,head:me.head,fwd:me.fwd,hands:me.hands,rig:me.rig,talking:me.talking,inj:me.inj,chains:me.chains.map(c=>c&&c.n.map(k=>k.p)),held:me.held.map((id,s)=>id&&[id,me.hands[s],handDir[s],item(id).lit]).filter(Boolean).concat(items.filter(i=>i.stuck&&i.holder===me.id).map(i=>[i.id,i.p,i.dir,false]))})}
 
 /* ---------- voice chat (players connect straight to each other) ---------- */
 let mic=null,micAsk=null,micBlocked=false;const calls=new Map();
@@ -317,7 +364,7 @@ addEventListener('mousedown',wakeAudio);
 /* ---------- movement and input ---------- */
 const handDir=[[0,0,-1],[0,0,-1]];let anchor=[null,null],padCool=0,turnReady=true;
 const ctrl=[{trig:0,grip:0,a:0},{trig:0,grip:0,a:0}];
-function bodySpheres(){return[[me.head,.17],[add(me.head,[0,-.55,0]),.2]]}
+function bodySpheres(){return[[me.head,.17],[add(me.head,[0,-.42,0]),.17]]}
 function collideBody(dt){for(let i=0;i<2;i++){const[p,r]=bodySpheres()[i],h=pushOut(p,r);if(!h.n)continue;const d=sub(h.p,p);me.rig=add(me.rig,d);me.head=add(me.head,d);me.hands=me.hands.map(x=>add(x,d));
   const into=dot(me.vel,h.n);if(into<0){impact(-into,-1);me.vel=sub(me.vel,mul(h.n,into))}if(h.n[1]>.7){me.grounded=true;me.vel[0]*=.85;me.vel[2]*=.85}}
  for(const q of others.values()){if(q.inj.dead||me.inj.dead)continue;const d=sub(me.head,q.head);d[1]=0;const l=len(d);if(l<.36&&l>.01&&Math.abs(me.head[1]-q.head[1])<.7){const push=mul(d,(.36-l)/l/2);me.rig=add(me.rig,push);me.head=add(me.head,push)}}}
@@ -350,13 +397,20 @@ function drawLimbPart(pts,col,uStart){ // loose arm piece
  for(let i=0;i<pts.length-1;i++)rod(pts[i],pts[i+1],.052,col);
  if(Math.abs(uStart-Math.round(uStart))<.01)ball(pts[0],.07,[.05,.05,.05]);
  for(let i=1;i<pts.length-1;i++)ball(pts[i],.072,[.05,.05,.05]);ball(pts[pts.length-1],.09,[.05,.05,.05])}
-function headAt(h,fwd,col){const f=norm([fwd[0],0,fwd[2]]),r=cross(f,[0,1,0]);draw(BALL,basis(mul(r,.15),[0,.17,0],mul(f,.15),h),col);for(const s of[-1,1])ball(add(add(h,mul(f,.14)),add(mul(r,s*.055),[0,.02,0])),.022,[.05,.05,.05])}
+function headAt(h,fwd,col,n=0){const f=norm([fwd[0],0,fwd[2]]),r=cross(f,[0,1,0]);draw(BALL,basis(mul(r,.15),[0,.17,0],mul(f,.15),h),col);for(const s of[-1,1])ball(add(add(h,mul(f,.14)),add(mul(r,s*.055),[0,.02,0])),.022,[.05,.05,.05]);
+ for(let i=0;i<n;i++){const c=add(add(h,mul(f,.12)),add(mul(r,i?.07:-.07),[0,i?-.04:.06,0]));ball(c,.05,PAINT);rod(c,add(c,add(mul(f,.07),mul(r,i?.03:-.03))),.01,METAL);rod(c,add(c,[0,.05,.04]),.006,WIRES[i])}}
 function drawPlayer(p,local){const I=p.inj,col=COLORS[p.color]||COLORS.orange,K=[.05,.05,.05];
  const pts=c=>c.n?c.n.map(k=>k.p):c;
- if(!I.flat){const top=add(p.head,[0,-.27,0]),mid=add(p.head,[0,-.52,0]),low=add(p.head,[0,-.78,0]),yaw=Math.atan2(-p.fwd[0],-p.fwd[2]);
-  box(lerp(top,mid,.5),[.32,.26,.18],col,yaw);box(lerp(mid,low,.5),[.2,.27,.14],col,yaw);ball(low,.09,col);
-  for(const[o,r]of p.stains)ball(add(add(p.head,[0,-.55,0]),mul(norm([o[0],o[1]*.3,o[2]]),.12)),r,PAINT);
-  if(!I.dead){rod(neckPos(p),top,.04,col);if(!local)headAt(p.head,p.fwd,col)}else inner(top,add(top,[0,.2,0]))}
+ if(!I.flat){const top=add(p.head,[0,-.25,0]),mid=add(p.head,[0,-.38,0]),low=add(p.head,[0,-.5,0]),yaw=bodyYaw(p),F=[-Math.sin(yaw),0,-Math.cos(yaw)],R=rotY([1,0,0],yaw);
+  box(lerp(top,mid,.5),[.3,.2,.17],col,yaw);box(lerp(mid,low,.5),[.19,.16,.13],col,yaw);ball(low,.085,col);
+  const SL=[[top,-.08,.09],[top,.08,.09],[mid,0,.07],[top,0,-.09]];
+  for(const k of I.chunks){const[b,x,z]=SL[k],c=add(add(b,mul(R,x)),mul(F,z)),sg=z>0?1:-1;box(add(c,mul(F,sg*.004)),[.13,.15,.05],[.03,.03,.04],yaw,1);
+   for(let i=0;i<3;i++){const y=(i-1)*.045,a=add(add(c,[0,y,0]),mul(R,-.05)),b2=add(add(c,[0,y,0]),mul(F,sg*.08)),c2=add(add(c,[0,y,0]),mul(R,.05));rod(a,b2,.009,METAL);rod(b2,c2,.009,METAL)}}
+  if(I.core){const c=add(top,mul(F,.09));box(c,[.12,.12,.05],[.03,.03,.04],yaw,1);ball(add(c,mul(F,-.02)),.025,[.1,.1,.1])}
+  else if(I.chunks.includes(0)&&I.chunks.includes(1)){const c=add(top,mul(F,.03));ball(c,.04+.006*Math.sin(now*9),[.1,1,.9],0)}
+  for(const q of I.bcuts){const c=add(add(p.head,[0,q.y,0]),mul(F,.088)),a=add(c,mul(R,-.12)),b=add(add(c,mul(R,.12)),[0,q.a*.08,0]);rod(a,b,.012,PAINT);rod(add(a,mul(F,.003)),add(b,mul(F,.003)),.005,METAL)}
+  for(const[o,r]of p.stains)ball(add(add(p.head,[0,-.4,0]),mul(norm([o[0],o[1]*.3,o[2]]),.12)),r,PAINT);
+  if(!I.dead){rod(neckPos(p),top,.04,col);if(!local)headAt(p.head,p.fwd,col,I.hchunk||0)}else inner(top,add(top,[0,.2,0]))}
  for(const s of[0,1]){const nodes=armNodes(p,s),end=armEnd(p,s),v=I.sev[s];
   if(!I.flat){ball(nodes[0].p,.085,K);
    for(let i=1;i<nodes.length;i++){const a=nodes[i-1],b=nodes[i];if(a.u>=end)break;rod(a.p,pointAt(nodes,Math.min(b.u,end)),.052,col)}
@@ -366,23 +420,42 @@ function drawPlayer(p,local){const I=p.inj,col=COLORS[p.color]||COLORS.orange,K=
   if(v&&c){const q=pts(c),stump=pointAt(nodes,v.u);drawLimbPart(q,col,v.u);if(!I.flat)inner(stump,add(stump,sub(stump,pointAt(nodes,Math.max(0,v.u-.2)))||[0,1,0]));if(q.length>1)inner(q[0],sub(q[0],sub(q[1],q[0])));if(v.wired&&!I.flat)wires(stump,q[0])}}
  for(const[list,color]of[[I.cuts,null],[I.patch,[1,1,1]]])for(const c of list){if(I.flat||c.u>armEnd(p,c.s))continue;const nodes=armNodes(p,c.s),q=pointAt(nodes,c.u),d=norm(sub(pointAt(nodes,Math.min(2,c.u+.08)),pointAt(nodes,Math.max(0,c.u-.08))));
   if(color){const age=p.local?now-c.at:0,k=clamp(age-60,0,1);rod(sub(q,mul(d,.06)),add(q,mul(d,.06)),.058,lerp(color,col,k))}
-  else{rod(sub(q,mul(d,.018)),add(q,mul(d,.018)),.054,settings.splat?PAINT:[.15,.15,.15]);if(settings.splat)rod(sub(q,mul(d,.007)),add(q,mul(d,.007)),.056,METAL)}}
+  else{rod(sub(q,mul(d,.018)),add(q,mul(d,.018)),.054,settings.splat?PAINT:[.15,.15,.15]);if(settings.splat)rod(sub(q,mul(d,.007)),add(q,mul(d,.007)),.056,METAL);
+   if(c.burn){const k=Math.sin(now*20+c.u*9);ball(add(q,[0,.03,0]),.04+.012*k,[1,.5,0],0);ball(add(q,[0,.065,0]),.025,[1,.9,.2],0)}}}
  const c=p.chains[2];
- if(c&&I.dead){const q=pts(c);headAt(q[0],[0,0,1],col);for(let i=1;i<q.length;i++){rod(q[i-1],q[i],.016,METAL);box(lerp(q[i-1],q[i],.5),[.08,.045,.06],METAL,i)}if(settings.splat)for(let i=1;i<q.length-1;i+=2)wires(q[i],add(q[i],[.08,-.08,.03]))}
+ if(c&&I.dead){const q=pts(c);headAt(q[0],[0,0,1],col,I.hchunk||0);for(let i=1;i<q.length;i++){rod(q[i-1],q[i],.016,METAL);box(lerp(q[i-1],q[i],.5),[.08,.045,.06],METAL,i)}if(settings.splat)for(let i=1;i<q.length-1;i+=2)wires(q[i],add(q[i],[.08,-.08,.03]))}
  if(I.flat){const f=add(p.head,[0,-.72,0]);box(f,[.8,.05,.9],col,.4);ball(add(f,[.3,.03,.2]),.07,K);for(let i=0;i<7;i++)box(add(f,[Math.sin(i*2.4)*.7,0,Math.cos(i*2.4)*.7]),[.1,.04,.04],METAL,i)}}
-function drawItem(it){if(it.back>now)return;if(it.type==='band'){box(it.p,[.16,.1,.1],[.97,.97,.97]);box(it.p,[.05,.105,.105],[.85,.05,.05]);return}
+function drawItem(it){if(it.back>now)return;
+ if(it.type==='lighter'){const d=it.dir;rod(add(it.p,mul(d,-.03)),add(it.p,mul(d,.06)),.017,[.65,.66,.7]);rod(add(it.p,mul(d,.06)),add(it.p,mul(d,.075)),.011,[.2,.2,.2]);
+  if(it.lit){const t=add(it.p,mul(d,.1+.01*Math.sin(now*40)));ball(t,.022,[1,.55,0],0);ball(add(t,[0,.02,0]),.014,[1,.95,.4],0)}return}
+ if(it.type==='saw'){const d=it.dir,x=norm(cross(d,[0,1,0])),u=cross(x,d),bc=add(it.p,mul(d,.15));rod(add(it.p,mul(d,-.08)),add(it.p,mul(d,.06)),.03,[.15,.15,.15]);
+  draw(BALL,basis(mul(x,.11),mul(u,.11),mul(d,.008),bc),[.8,.82,.86]);for(let i=0;i<10;i++){const a=i*.628+(it.lit?now*30:0);ball(add(bc,add(mul(x,Math.cos(a)*.115),mul(u,Math.sin(a)*.115))),.012,[.3,.3,.3])}return}
+if(it.type==='band'){box(it.p,[.16,.1,.1],[.97,.97,.97]);box(it.p,[.05,.105,.105],[.85,.05,.05]);return}
  const d=it.dir,a=add(it.p,mul(d,-.06)),b=add(it.p,mul(d,.1)),c=add(it.p,mul(d,.38));rod(a,b,.025,[.08,.08,.08]);const x=norm(cross(d,[0,1,0])),u=cross(x,d);draw(CUBE,basis(mul(x,.012),mul(u,.06),sub(c,b),lerp(b,c,.5)),[.86,.88,.92])}
 function label(text,c,right,up,w,h,bg){draw(QUAD,basis(mul(right,w),mul(up,h),cross(right,up),c),[1,1,1],0,textTex(text,w,h,bg))}
 function world(){
  gl.disable(gl.BLEND);
- for(const b of SOLIDS){if(b===FLOOR){gl.bindTexture(gl.TEXTURE_2D,gridTex);box(lerp(b.min,b.max,.5),sub(b.max,b.min),b.c,0,2);gl.bindTexture(gl.TEXTURE_2D,null)}else box(lerp(b.min,b.max,.5),sub(b.max,b.min),b.c)}
+ for(const b of SOLIDS){if(b.hide)continue;if(b===FLOOR){gl.bindTexture(gl.TEXTURE_2D,gridTex);box(lerp(b.min,b.max,.5),sub(b.max,b.min),b.c,0,2);gl.bindTexture(gl.TEXTURE_2D,null)}else box(lerp(b.min,b.max,.5),sub(b.max,b.min),b.c)}
  for(const b of TOWERS){const c=lerp(b.min,b.max,.5),d=sub(b.max,b.min);for(let y=3;y<b.max[1]-1;y+=3.5)box([c[0],y,c[2]],[d[0]+.06,1.2,d[2]+.06],[.75,.88,1])} // window rows
  for(const pd of PADS){box(add(pd.p,[0,.02,0]),[1.8,.06,1.8],[.1,.9,.9]);label(pd.label,add(pd.p,[0,2.2,0]),[0,0,pd.p[0]<0?-1:1],[0,1,0],2,.35)}
  for(const s of splats){const x=norm(cross(s.n,Math.abs(s.n[1])>.9?[1,0,0]:[0,1,0])),z=cross(x,s.n);draw(BALL,basis(mul(x,s.r),mul(s.n,.008),mul(z,s.r),add(s.p,mul(s.n,-.012))),PAINT)}
- for(const d of drops)ball(d.p,.018,PAINT);for(const s of sparks)box(s.p,[.025,.025,.025],[1,.95,.5],0,0);
+ for(const q of splats)if(q.fire>now){const f=.06+q.r*.9,k=Math.sin(now*11+q.p[0]*7+q.p[2]*3);ball(add(q.p,mul(q.n,f*.8)),f,[1,.45+.2*k,0],0);ball(add(q.p,mul(q.n,f*1.6)),f*.55,[1,.85,.2],0)}
+ for(const d of debris){if(d.core)ball(d.p,d.size,[.1,1,.9],0);else box(d.p,[d.size,d.size*.6,d.size*.8],d.col,d.rot)}
+ for(const d of drops)ball(d.p,.018,PAINT);for(const s of sparks)box(s.p,[.025,.025,.025],[.75,.92,1],0,0);
  for(const it of items)drawItem(it);
  box([-4,1.55,-1.41],[1.5,.95,.08],[.08,.08,.09]);box([-4,.65,-1.41],[.1,.9,.1],[.15,.15,.16]);box([-4,.28,-.7],[1.8,.1,1.2],[.18,.18,.2]);
  for(const p of others.values())if(p.head)drawPlayer(p,false)}
+const MIR={c:[-2,1.3,.77],w:1.7,h:2.1};let useStencil=false;
+function reflect(p){const R=v=>[v[0],v[1],2*MIR.c[2]-v[2]],mc=c=>c&&(c.n?c.n.map(k=>R(k.p)):c.map(R)),I=p.inj;
+ return{...p,local:false,head:R(p.head),fwd:[p.fwd[0],p.fwd[1],-p.fwd[2]],hands:[R(p.hands[1]),R(p.hands[0])],chains:[mc(p.chains[1]),mc(p.chains[0]),mc(p.chains[2])],by:Math.PI-bodyYaw(p),
+  inj:{...I,sev:[I.sev[1],I.sev[0]],brk:[I.brk[1],I.brk[0]],cuts:I.cuts.map(c=>({...c,s:1-c.s})),patch:I.patch.map(c=>({...c,s:1-c.s}))}}}
+function mirrorPass(){if(!useStencil)return;const q=(y0,y1,col)=>draw(QUAD,basis([MIR.w,0,0],[0,y1-y0,0],[0,0,1],[MIR.c[0],(y0+y1)/2,MIR.c[2]]),col,0);
+ const y0=MIR.c[1]-MIR.h/2,y1=MIR.c[1]+MIR.h/2;
+ gl.disable(gl.BLEND);gl.enable(gl.STENCIL_TEST);gl.stencilFunc(gl.ALWAYS,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+ gl.colorMask(false,false,false,false);gl.depthMask(false);q(y0,y1,[0,0,0,1]);gl.colorMask(true,true,true,true);
+ gl.stencilFunc(gl.EQUAL,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);gl.depthFunc(gl.ALWAYS);q(y0,1.6,[.5,.52,.56,1]);q(1.6,y1,[.62,.74,.86,1]);gl.depthFunc(gl.LESS);gl.depthMask(true);
+ for(const p of[me,...others.values()])if(p.head&&p.head[2]>MIR.c[2]&&!(p===me&&me.inj.flat))drawPlayer(reflect(p),false);
+ gl.disable(gl.STENCIL_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);q(y0,y1,[1,1,1,.1]);gl.depthMask(true)}
 function overlay(){
  const pns=panels();
  for(const pn of pns)for(const b of pn.buttons){const c=add(add(pn.c,mul(pn.right,b.x)),mul(pn.up,b.y)),key=pn.c.join()+b.x+','+b.y,on=b.act&&hover.includes(key);
@@ -394,9 +467,10 @@ function renderView(proj,view,vp,target,eye){
  if(menu){gl.bindFramebuffer(gl.FRAMEBUFFER,blurFB);gl.viewport(0,0,256,256);gl.clearColor(.55,.68,.8,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);bind();gl.bindTexture(gl.TEXTURE_2D,null);world();
   gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.enable(gl.SCISSOR_TEST);gl.scissor(vp.x,vp.y,vp.width,vp.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.useProgram(B);gl.disable(gl.DEPTH_TEST);use(QUADF);gl.bindTexture(gl.TEXTURE_2D,blurTex);gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0);gl.disable(gl.SCISSOR_TEST);bind()}
- else{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.enable(gl.SCISSOR_TEST);gl.scissor(vp.x,vp.y,vp.width,vp.height);gl.clearColor(.55,.68,.8,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.SCISSOR_TEST);bind();world();
+ else{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.enable(gl.SCISSOR_TEST);gl.scissor(vp.x,vp.y,vp.width,vp.height);gl.clearColor(.55,.68,.8,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);gl.disable(gl.SCISSOR_TEST);bind();world();
   if(!me.inj.dead||!me.inj.flat)drawPlayer(me,true);
-  for(const s of[0,1]){const g=me.grab[s];if(g&&g.stretch>.15&&g.pt)wires(g.pt,me.hands[s])}}
+  for(const s of[0,1]){const g=me.grab[s];if(g&&g.stretch>.15&&g.pt)wires(g.pt,me.hands[s])}
+  mirrorPass()}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
  if(!xrSession)return; // on a flat screen only the blurred map shows
  overlay();
@@ -408,8 +482,12 @@ function renderView(proj,view,vp,target,eye){
   for(const p of others.values())if(p.head&&!p.inj.dead){if(settings.tags)label(p.name,add(p.head,[0,.36,0]),camR,camU,.7,.15);if(p.talking)icon(add(p.head,[0,settings.tags?.56:.38,0]),.17)}
   const f=[-view[2],-view[6],-view[10]],front=(x,y)=>add(add(add(eye,mul(f,.5)),mul(camR,x)),mul(camU,y));
   if(!me.inj.dead){if(settings.tags&&me.name)label(me.name,front(0,.24),camR,camU,.14,.03);if(me.talking)icon(front(0,.28),.038)}
-  if(me.inj.dead)label(me.inj.flat?'SQUISHED!\nrespawning...':'KNOCKED OUT\nrespawning...',front(0,0),camR,camU,.35,.14);
-  else if(me.paint<99)label('PAINT '+Math.ceil(me.paint)+'%',front(0,-.17),camR,camU,.18,.035,'#7a3a00')}}
+  const E=k=>add(eye,mul(f,k)),Q=(c,w,h,col)=>draw(QUAD,basis(mul(camR,w),mul(camU,h),cross(camR,camU),c),col,0);
+  if(me.inj.dead){Q(E(.3),2,2,[0,0,0,1]);label(me.inj.flat?'SQUISHED\nrespawning...':'YOU DIED\nrespawning...',E(.25),camR,camU,.2,.07)}
+  else{const bar=(y,pct,col,text)=>{const c=front(-.2,y),w=.2*clamp(pct,0,100)/100;Q(c,.2,.028,[.08,.08,.1,.9]);Q(add(add(c,mul(f,-.002)),mul(camR,-(.2-w)/2)),w,.028,col);label(text,add(c,mul(f,-.004)),camR,camU,.2,.028)};
+   bar(.22,me.hp,[.85,.1,.1,1],'HP '+Math.ceil(me.hp)+'%');bar(.18,me.paint,[.6,.42,.08,1],'OIL '+Math.ceil(me.paint)+'%');
+   if(me.onFire)label('ON FIRE',front(0,-.12),camR,camU,.16,.035,'#a01800');
+   if(me.inj.coreAt)label('POWER CORE OUT '+Math.max(0,Math.ceil(me.inj.coreAt-now)),front(0,-.17),camR,camU,.3,.035,'#102a60')}}}
 const QUADF=mesh([-1,-1,0,0,0,1,1,-1,0,0,0,1,1,1,0,0,0,1,-1,1,0,0,0,1],[0,1,2,0,2,3]);
 
 /* ---------- main loop ---------- */
@@ -421,7 +499,7 @@ function step(t,frame){
  wasMenu=menu;
  if(!frame)return; // the game only runs inside a headset
  moveVR(dt,frame);
- if(!menu){pads();if(me.rig[1]<-10)respawn();updateGrabs(dt);updateKnives(dt);useBandage([ctrl[0].a,ctrl[1].a],dt);updateBody(dt);
+ if(!menu){for(const p of[me,...others.values()])if(p.head&&p.fwd)smoothYaw(p,dt);pads();if(me.rig[1]<-10)respawn();updateGrabs(dt);updateKnives(dt);updateTools(dt);if(!me.inj.dead&&touchFire(me))me.burnUntil=now+2;useBandage([ctrl[0].a,ctrl[1].a],dt);updateBody(dt);
   for(const p of[me,...others.values()]){reactTo(p);drips(p,dt)}updateTalking();sendState(dt);updateVoice()}
  updateItems(dt);updateFx(dt);
  hover=[0,1].map(s=>{const r=rayPanels(me.hands[s],handDir[s]);return r&&r.key});
@@ -432,16 +510,16 @@ function flat(t){if(xrSession)return;requestAnimationFrame(flat);step(t);
  renderView(persp(Math.min(fov,2),asp,.05,300),viewMat([0,14,14],0,-.5),{x:0,y:0,width:w,height:h},null,[0,14,14])}
 function xrLoop(t,frame){const s=frame.session;s.requestAnimationFrame(xrLoop);step(t,frame);
  const layer=s.renderState.baseLayer,pose=frame.getViewerPose(xrSpace);if(!pose)return;
- gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ useStencil=!!layer.stencil;gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
  for(const v of pose.views){const p=v.transform.position,eye=add(me.rig,rotY([p.x,p.y,p.z],me.yaw));
   const c=Math.cos(me.yaw),sn=Math.sin(me.yaw),r=me.rig;
   const rigInv=[c,0,sn,0,0,1,0,0,-sn,0,c,0,-(c*r[0]-sn*r[2]),-r[1],-(sn*r[0]+c*r[2]),1];
   renderView(v.projectionMatrix,mm(v.transform.inverse.matrix,rigInv),layer.getViewport(v),layer.framebuffer,eye)}}
 document.getElementById('vr').onclick=async()=>{const b=document.getElementById('vr');getMic();try{
- const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await gl.makeXRCompatible();s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl)});
+ const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await gl.makeXRCompatible();s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{stencil:true})});
  try{xrSpace=await s.requestReferenceSpace('local-floor')}catch(e){xrSpace=await s.requestReferenceSpace('local')}
  xrSession=s;screen='menu';s.addEventListener('end',()=>{xrSession=null;leave();screen='menu';requestAnimationFrame(flat)});s.requestAnimationFrame(xrLoop)}
  catch(e){b.textContent='NO VR HEADSET FOUND';setTimeout(()=>b.textContent='ENTER VR',2500)}};
 requestAnimationFrame(flat);
-window.game={me,others,items,settings,sever,die,addCut,heal,impact,joinRoom,panels,get screen(){return screen},set screen(v){screen=v},get status(){return status},get room(){return room}};
+window.game={me,others,items,settings,splats,debris,hit,ripChunk,addBodyCut,updateTools,touchFire,mirrorPass,reflect,sever,die,addCut,heal,impact,joinRoom,panels,get screen(){return screen},set screen(v){screen=v},get status(){return status},get room(){return room}};
 </script></body></html>
