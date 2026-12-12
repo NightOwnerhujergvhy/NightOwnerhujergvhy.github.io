@@ -31,11 +31,16 @@ return[r[0],u[0],b[0],0,r[1],u[1],b[1],0,r[2],u[2],b[2],0,-dot(r,p),-dot(u,p),-d
 const canvas=document.getElementById('c');
 const gl=canvas.getContext('webgl',{antialias:true,xrCompatible:true,stencil:true});
 function prog(vs,fs){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(h);gl.attachShader(p,h)}gl.bindAttribLocation(p,0,'p');gl.bindAttribLocation(p,1,'n');gl.linkProgram(p);return p}
-const P=prog(`attribute vec3 p,n;uniform mat4 vp,m;varying vec3 N;varying vec2 uv;varying float d;varying vec2 g;void main(){vec4 w=m*vec4(p,1.);g=w.xz*.5;gl_Position=vp*w;N=normalize(mat3(m)*n);uv=p.xy+.5;d=gl_Position.w;}`,
-`precision mediump float;uniform vec4 col;uniform float lit,tex;uniform sampler2D s;varying vec3 N;varying vec2 uv;varying float d;varying vec2 g;void main(){vec4 c=col;if(lit>1.5)c.rgb*=texture2D(s,g).rgb;if(tex>.5){c=texture2D(s,vec2(uv.x,1.-uv.y));if(c.a<.05)discard;}if(lit>.5){c.rgb*=.55+.45*max(dot(N,normalize(vec3(.4,1.,.3))),0.);c.rgb=mix(c.rgb,vec3(.55,.68,.8),clamp((d-35.)/110.,0.,.8));}gl_FragColor=c;}`);
+const P=prog(`attribute vec3 p,n;uniform mat4 vp,m;varying vec3 N,wp;varying vec2 uv;varying float d;varying vec2 g;void main(){vec4 w=m*vec4(p,1.);wp=w.xyz;g=w.xz*.5;gl_Position=vp*w;N=normalize(mat3(m)*n);uv=p.xy+.5;d=gl_Position.w;}`,
+`#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec4 col,mr;uniform float lit,tex,mir,mz;uniform vec3 eye;uniform sampler2D s;varying vec3 N,wp;varying vec2 uv;varying float d;varying vec2 g;void main(){vec4 c=col;if(mir>.5){float t=(mz-eye.z)/(wp.z-eye.z);vec3 q=eye+(wp-eye)*t;if(t<0.||t>1.||abs(q.x-mr.x)>mr.z||abs(q.y-mr.y)>mr.w)discard;}if(lit>1.5)c.rgb*=texture2D(s,g).rgb;if(tex>.5){c=texture2D(s,vec2(uv.x,1.-uv.y));if(c.a<.05)discard;}if(lit>.5){c.rgb*=.55+.45*max(dot(N,normalize(vec3(.4,1.,.3))),0.);c.rgb=mix(c.rgb,vec3(.55,.68,.8),clamp((d-35.)/110.,0.,.8));}gl_FragColor=c;}`);
 const B=prog(`attribute vec3 p;varying vec2 uv;void main(){uv=p.xy*.5+.5;gl_Position=vec4(p.xy,0.,1.);}`,
 `precision mediump float;uniform sampler2D s;varying vec2 uv;void main(){vec3 c=vec3(0.);for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++)c+=texture2D(s,uv+vec2(float(i),float(j))/110.).rgb;gl_FragColor=vec4(c/25.*.75,1.);}`);
-const U={};for(const n of['vp','m','col','lit','tex','s'])U[n]=gl.getUniformLocation(P,n);
+const U={};for(const n of['vp','m','col','lit','tex','s','mir','eye','mr','mz'])U[n]=gl.getUniformLocation(P,n);
 function mesh(v,i){const vb=gl.createBuffer(),ib=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(i),gl.STATIC_DRAW);return{vb,ib,n:i.length}}
 const CUBE=(()=>{const v=[],i=[];for(let a=0;a<3;a++)for(const s of[-1,1]){const n=[0,0,0];n[a]=s;const b=v.length/6;for(const[x,y]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const p=[0,0,0];p[a]=s*.5;p[(a+1)%3]=x*.5;p[(a+2)%3]=y*.5;v.push(...p,...n)}i.push(b,b+1,b+2,b,b+2,b+3)}return mesh(v,i)})();
 const BALL=(()=>{const v=[],i=[],A=14,L=10;for(let y=0;y<=L;y++)for(let x=0;x<=A;x++){const t=y/L*Math.PI,f=x/A*Math.PI*2,n=[Math.sin(t)*Math.cos(f),Math.cos(t),Math.sin(t)*Math.sin(f)];v.push(...n,...n)}for(let y=0;y<L;y++)for(let x=0;x<A;x++){const a=y*(A+1)+x,b=a+A+1;i.push(a,b,a+1,a+1,b,b+1)}return mesh(v,i)})();
@@ -107,7 +112,6 @@ let screen='menu',status='',room='',codeText='',now=0,xrSession=null;
 const items=[];
 for(let i=0;i<3;i++)items.push({id:'k'+i,type:'knife',home:[-3+i*.7,.3,-3]});
 for(let i=0;i<5;i++)items.push({id:'l'+i,type:'lighter',home:[-1.6+i*.4,.3,-4.4]});
-for(let i=0;i<2;i++)items.push({id:'w'+i,type:'saw',home:[3.6+i*.6,.3,-4.4]});
 for(let i=0;i<10;i++)items.push({id:'b'+i,type:'band',home:[1.5+(i%5)*.45,.3,-3-Math.floor(i/5)*.45]});
 for(const it of items){it.p=it.home.slice();it.v=[0,0,0];it.dir=[0,0,-1];it.holder=null;it.back=0;it.lit=false;it.stuck=null}
 const item=id=>items.find(i=>i.id===id);
@@ -115,13 +119,14 @@ const item=id=>items.find(i=>i.id===id);
 /* ---------- arms ---------- */
 const SEG=.34;
 const bodyYaw=p=>p.by!==undefined?p.by:Math.atan2(-p.fwd[0],-p.fwd[2]);
-function smoothYaw(p,dt){const t=Math.atan2(-p.fwd[0],-p.fwd[2]);if(p.by===undefined)p.by=t;else{let d=t-p.by;d=Math.atan2(Math.sin(d),Math.cos(d));p.by+=d*Math.min(1,dt*5)}}
+const bodyFwd=p=>{const y=bodyYaw(p);return[-Math.sin(y),0,-Math.cos(y)]};
+function smoothYaw(p,dt){const t=p.yaw!==undefined?p.yaw:Math.atan2(-p.fwd[0],-p.fwd[2]);if(p.by===undefined)p.by=t;else{let d=t-p.by;d=Math.atan2(Math.sin(d),Math.cos(d));p.by+=d*Math.min(1,dt*8)}}
 const tcen=p=>add(p.head,[0,-.38,0]);
 function neckPos(p){return add(p.head,[0,-.2,0])}
-function shoulder(p,s){const f=norm([p.fwd[0],0,p.fwd[2]]),r=cross(f,[0,1,0]);return add(add(p.head,[0,-.28,0]),mul(r,s?.22:-.22))}
+function shoulder(p,s){const f=bodyFwd(p),r=cross(f,[0,1,0]);return add(add(p.head,[0,-.28,0]),mul(r,s?.22:-.22))}
 function armNodes(p,s){ // polyline: u 0=shoulder 1=elbow 2=hand
  const S=shoulder(p,s),H=p.hands[s],d=sub(H,S),L=len(d)||.01,n=mul(d,1/L),seg=Math.max(SEG,L/2);
- const f=norm([p.fwd[0],0,p.fwd[2]]),r=cross(f,[0,1,0]);let pole=add(mul(r,s?1:-1),add([0,-1,0],mul(f,-.6)));pole=norm(sub(pole,mul(n,dot(pole,n))));
+ const f=bodyFwd(p),r=cross(f,[0,1,0]);let pole=add(mul(r,s?1:-1),add([0,-1,0],mul(f,-.6)));pole=norm(sub(pole,mul(n,dot(pole,n))));
  const E=add(add(S,mul(n,L/2)),mul(pole,Math.sqrt(Math.max(0,seg*seg-L*L/4))));
  let nodes=[{u:0,p:S},{u:1,p:E},{u:2,p:H}];const bu=p.inj.brk[s];
  if(bu){const i=bu.u<1?0:1,o=lerp(nodes[i].p,nodes[i+1].p,bu.u-i),axis=norm(cross(sub(nodes[i+1].p,nodes[i].p),[.3,.2,1]));
@@ -150,7 +155,7 @@ function updateFx(dt){
  for(let i=debris.length-1;i>=0;i--){const d=debris[i];d.v[1]-=9.8*dt;d.p=add(d.p,mul(d.v,dt));const h=pushOut(d.p,.05);if(h.n){d.p=h.p;d.v=mul(d.v,.4);d.v[1]=0}if((d.t-=dt)<0)debris.splice(i,1)}}
 let fireT=0;const debris=[];
 function touchFire(p){const t=tcen(p);for(const q of splats){if(!(q.fire>now))continue;if(q.n[1]>.7){if(Math.hypot(t[0]-q.p[0],t[2]-q.p[2])<q.r+.35&&t[1]-q.p[1]<1.6)return true}else if(dist(t,q.p)<.5)return true;for(const h of p.hands)if(dist(h,q.p)<q.r+.25)return true}return false}
-function spawnDebris(p,core){const c=tcen(p);debris.push({p:add(c,mul(norm([p.fwd[0],0,p.fwd[2]]),.12)),v:[(Math.random()-.5)*2+p.fwd[0],1.5,(Math.random()-.5)*2+p.fwd[2]],size:core?.07:.12,core,col:COLORS[p.color]||COLORS.orange,rot:Math.random()*6,t:90});if(debris.length>40)debris.shift()}
+function spawnDebris(p,core){const c=tcen(p);debris.push({p:add(c,mul(bodyFwd(p),.12)),v:[(Math.random()-.5)*2+p.fwd[0],1.5,(Math.random()-.5)*2+p.fwd[2]],size:core?.07:.12,core,col:COLORS[p.color]||COLORS.orange,rot:Math.random()*6,t:90});if(debris.length>40)debris.shift()}
 
 /* ---------- damage (each player owns their own) ---------- */
 function makeChain(pts){return{n:pts.map(p=>({p:p.slice(),o:p.slice()})),l:pts.slice(1).map((p,i)=>dist(p,pts[i])),far:false}}
@@ -222,7 +227,7 @@ function updateBody(dt){const I=me.inj;
 function dropItem(s,vel){const id=me.held[s];if(!id)return;me.held[s]=null;const it=item(id);it.holder=null;it.lit=false;it.v=vel||[0,0,0];send({t:'drop',id,p:it.p,v:it.v,from:me.id})}
 const handVel=[[0,0,0],[0,0,0]],lastHand=[null,null],lastTip=[null,null];
 function grabStart(s){const I=me.inj,h=me.hands[s];if(I.dead||I.sev[s]||me.held[s]||me.grab[s])return;
- for(const it of items)if((!it.holder||(it.stuck&&it.holder===me.id))&&it.back<=now&&dist(it.p,h)<.4){if(it.stuck){it.stuck=null;spray(it.p,10,1.5);spark(it.p,6)}it.holder=me.id;me.held[s]=it.id;send({t:'take',id:it.id,from:me.id});sfx('click');return}
+ for(const it of items)if((!it.holder||(it.stuck&&it.holder===me.id))&&it.back<=now&&dist(it.p,h)<.3){if(it.stuck){it.stuck=null;spray(it.p,10,1.5);spark(it.p,6)}it.holder=me.id;me.held[s]=it.id;it.go=toLocal(s,sub(it.p,h));it.gd=toLocal(s,it.dir);send({t:'take',id:it.id,from:me.id});sfx('click');return}
  const all=[me,...others.values()];let best={d:.2};
  for(const p of all){
   p.chains.forEach((c,i)=>{if(c)(c.n||c).forEach((k,j)=>{const d=dist(k.p||k,h);if(d<best.d+.05)best={d:Math.max(0,d-.05),loose:1,p,i,j}})});
@@ -257,17 +262,18 @@ function updateKnives(dt){for(const s of[0,1]){const it=me.held[s]&&item(me.held
   if(!(p.bodyCool>now)){const t0=add(p.head,[0,-.24,0]),t1=add(p.head,[0,-.5,0]);let dn=9;for(const q of pts)dn=Math.min(dn,segDist(q,t0,t1).d);
    if(dn<.1){if(fast){hit(p,{k:'bcut',n:.2});p.bodyCool=now+.6}
     else if(p===me&&speed>1.2){const by=bodyYaw(me);it.stuck={o:rotY(sub(it.p,tcen(me)),-by),d:rotY(it.dir,-by)};me.held[s]=null;it.holder=me.id;lastTip[s]=null;me.bodyCool=now+.6;addBodyCut(.1);spray(it.p,8,1.5);spark(it.p,8);sfx('crunch');break}}}}}}
-// saw and lighter
-const sawT=[0,0];
-function updateTools(dt){for(const s of[0,1]){const it=me.held[s]&&item(me.held[s]);if(!it||(it.type!=='lighter'&&it.type!=='saw')){sawT[s]=0;continue}
- const on=!!ctrl[s].a&&!me.inj.dead;it.lit=on;if(!on){sawT[s]=0;continue}
- if(it.type==='lighter'){const tip=add(it.p,mul(it.dir,.1));
-  for(const q of splats)if(dist(tip,q.p)<.3&&!(q.fire>now))q.fire=now+120;
-  for(const c of me.inj.cuts){const q=pointAt(armNodes(me,c.s),c.u);if(!c.burn&&dist(tip,q)<.12){c.burn=true;c.until=now+12;spark(q,8)}}}
- else{const blade=add(it.p,mul(it.dir,.15));let touch=false;
-  for(const p of[me,...others.values()]){if(p.inj.dead||(p!==me&&!settings.pvp))continue;for(const a of[0,1]){if(p===me&&a===s)continue;const n=nearArm(p,blade,a);
-   if(n.d<.12&&armEnd(p,a)>n.u){touch=true;sawT[s]+=dt;spark(blade,2);if(Math.random()<dt*10)spray(blade,1,1.5);if(sawT[s]>.6){hit(p,{k:'sever',s:a,u:n.u});sawT[s]=0;sfx('crunch')}}}}
-  if(!touch)sawT[s]=0}}}
+// lighter, and the saw standing in the ground
+const SAW={c:[4,.3,-2],R:.5};let sawHit=0;
+function groundSaw(dt){if(me.inj.dead)return;let touch=null;
+ const near=q=>Math.abs(q[0]-SAW.c[0])<.07&&q[1]>0&&Math.hypot(q[1]-SAW.c[1],q[2]-SAW.c[2])<SAW.R;
+ for(const a of[0,1]){const end=armEnd(me,a),nodes=armNodes(me,a);for(let u=0;u<=end;u+=.1){if(near(pointAt(nodes,u))){touch={a,u};break}}if(touch)break}
+ if(touch){sawHit+=dt;const q=pointAt(armNodes(me,touch.a),touch.u);spark(q,3);if(Math.random()<dt*12)spray(q,1,1.5);if(sawHit>.2){sever(touch.a,touch.u);sfx('crunch');sawHit=0}}
+ else if(near(tcen(me))||near(add(me.head,[0,-.25,0]))){sawHit+=dt;spark(tcen(me),3);if(sawHit>.5){addBodyCut(.2);sawHit=0;sfx('crunch')}}
+ else sawHit=0}
+function updateTools(dt){groundSaw(dt);for(const s of[0,1]){const it=me.held[s]&&item(me.held[s]);if(!it||it.type!=='lighter')continue;
+ const on=!!ctrl[s].a&&!me.inj.dead;it.lit=on;if(!on)continue;const tip=add(it.p,mul(it.dir,.1));
+ for(const q of splats)if(dist(tip,q.p)<.3&&!(q.fire>now))q.fire=now+120;
+ for(const c of me.inj.cuts){const q=pointAt(armNodes(me,c.s),c.u);if(!c.burn&&dist(tip,q)<.12){c.burn=true;c.until=now+12;spark(q,8)}}}}
 let healT=0;
 function useBandage(held,dt){let any=false;for(const s of[0,1]){const it=me.held[s]&&item(me.held[s]);if(!held[s]||!it||it.type!=='band')continue;
  let target=null;for(const p of[me,...others.values()])for(const a of[0,1]){if(p===me&&a===s)continue;const I=p.inj;if(I.dead||!((I.sev[a]&&!I.sev[a].sealed)||I.cuts.some(c=>c.s===a)))continue;
@@ -276,7 +282,7 @@ function useBandage(held,dt){let any=false;for(const s of[0,1]){const it=me.held
  if(!any)healT=0}
 function usedBand(id){const it=item(id);it.holder=null;it.back=now+20;it.p=it.home.slice();it.v=[0,0,0]}
 function updateItems(dt){for(const it of items){
- if(it.holder===me.id){if(it.stuck){const by=bodyYaw(me);it.p=add(tcen(me),rotY(it.stuck.o,by));it.dir=rotY(it.stuck.d,by);continue}const s=me.held.indexOf(it.id);if(s<0){it.holder=null;continue}it.p=me.hands[s].slice();it.dir=handDir[s].slice()}
+ if(it.holder===me.id){if(it.stuck){const by=bodyYaw(me);it.p=add(tcen(me),rotY(it.stuck.o,by));it.dir=rotY(it.stuck.d,by);continue}const s=me.held.indexOf(it.id);if(s<0){it.holder=null;continue}it.p=add(me.hands[s],toWorld(s,it.go));it.dir=norm(toWorld(s,it.gd))}
  else if(!it.holder){it.v[1]-=9.8*dt;it.p=add(it.p,mul(it.v,dt));const h=pushOut(it.p,.07);if(h.n){it.p=h.p;it.v=mul(it.v,.5);it.v[1]=0;it.dir=norm([it.dir[0],0,it.dir[2]||.1])}
   if(it.p[1]<-5){it.p=it.home.slice();it.v=[0,0,0]}}}}
 
@@ -285,7 +291,7 @@ let hover=[null,null];
 const btn=(label,x,y,w,h,act)=>({label,x,y,w,h,act});
 function panel(c,yaw,buttons,tilt=0){const right=rotY([1,0,0],yaw),up=rotY([0,Math.cos(tilt),-Math.sin(tilt)],yaw);return{c,right,up,n:cross(right,up),buttons}}
 let menuAt=[0,14,0];
-const LOG='UPDATE LOG\nv0.2 oil, sparks, fire\nsaw, lighters, mirror\nbody chunks and ribs\nstuck knives, hp and oil bars';
+const LOG='UPDATE LOG\nv0.3 saw in the ground\nitems stay in your hand\nbody stays put when you look\nmirror fixed';
 function keyboard(target,onOK){const out=[];['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM'].forEach((row,r)=>[...row].forEach((ch,i)=>out.push(btn(ch,(i-(row.length-1)/2)*.15,-r*.15,.135,.135,()=>target(ch)))));
  out.push(btn('DELETE',-.3,-.62,.4,.13,()=>target(null)),btn(onOK[0],.3,-.62,.4,.13,onOK[1]));return out}
 function panels(){
@@ -326,7 +332,7 @@ function hostData(c,m){if(m.t==='hello'){const n=String(m.name).toUpperCase();
 function freeItems(id){for(const it of items)if(it.holder===id)it.holder=null}
 function receive(m){
  if(m.t==='s'){let p=others.get(m.from);if(!p){p={id:m.from,stains:[],seen:m.inj};others.set(m.from,p)}
-  for(const k of['name','color','head','fwd','hands','inj','chains','rig','talking'])p[k]=m[k];
+  for(const k of['name','color','head','fwd','hands','inj','chains','rig','talking','yaw'])p[k]=m[k];
   for(const[id,pos,dir,lit]of m.held){const it=item(id);it.holder=m.from;it.p=pos;it.dir=dir;it.lit=!!lit}}
  else if(m.t==='bye'){others.delete(m.id);endCall(m.id);freeItems(m.id)}
  else if(m.t==='take'){item(m.id).holder=m.from;const s=me.held.indexOf(m.id);if(s>=0)me.held[s]=null}
@@ -337,7 +343,7 @@ function receive(m){
 let netT=0;
 function sendState(dt){if(!room||(netT+=dt)<.05)return;netT=0;
  // times are sent as ages, because every computer has its own clock
- send({t:'s',from:me.id,name:me.name,color:me.color,head:me.head,fwd:me.fwd,hands:me.hands,rig:me.rig,talking:me.talking,inj:me.inj,chains:me.chains.map(c=>c&&c.n.map(k=>k.p)),held:me.held.map((id,s)=>id&&[id,me.hands[s],handDir[s],item(id).lit]).filter(Boolean).concat(items.filter(i=>i.stuck&&i.holder===me.id).map(i=>[i.id,i.p,i.dir,false]))})}
+ send({t:'s',from:me.id,name:me.name,color:me.color,head:me.head,fwd:me.fwd,hands:me.hands,rig:me.rig,talking:me.talking,yaw:me.yaw,inj:me.inj,chains:me.chains.map(c=>c&&c.n.map(k=>k.p)),held:me.held.map((id,s)=>id&&[id,me.hands[s],handDir[s],item(id).lit]).filter(Boolean).concat(items.filter(i=>i.stuck&&i.holder===me.id).map(i=>[i.id,i.p,i.dir,false]))})}
 
 /* ---------- voice chat (players connect straight to each other) ---------- */
 let mic=null,micAsk=null,micBlocked=false;const calls=new Map();
@@ -362,6 +368,10 @@ function wakeAudio(){if(AC&&AC.state==='suspended')AC.resume();for(const v of ca
 addEventListener('mousedown',wakeAudio);
 
 /* ---------- movement and input ---------- */
+const handQ=[{x:0,y:0,z:0,w:1},{x:0,y:0,z:0,w:1}];
+const qrot=(o,v)=>{const u=[o.x,o.y,o.z],c=cross(u,v);return add(v,add(mul(c,2*o.w),mul(cross(u,c),2)))};
+const qinv=o=>({x:-o.x,y:-o.y,z:-o.z,w:o.w});
+const toLocal=(s,v)=>qrot(qinv(handQ[s]),rotY(v,-me.yaw)),toWorld=(s,v)=>rotY(qrot(handQ[s],v),me.yaw);
 const handDir=[[0,0,-1],[0,0,-1]];let anchor=[null,null],padCool=0,turnReady=true;
 const ctrl=[{trig:0,grip:0,a:0},{trig:0,grip:0,a:0}];
 function bodySpheres(){return[[me.head,.17],[add(me.head,[0,-.42,0]),.17]]}
@@ -374,7 +384,7 @@ function moveVR(dt,frame){const ref=xrSpace,vp=frame.getViewerPose(ref);if(!vp)r
  const q=t.orientation,qf=(o,v)=>{const u=[o.x,o.y,o.z],c=cross(u,v);return add(v,add(mul(c,2*o.w),mul(cross(u,c),2)))};me.fwd=rotY(qf(q,[0,0,-1]),me.yaw);
  const raw=[null,null];
  for(const src of frame.session.inputSources){if(!src.gripSpace)continue;const s=src.handedness==='left'?0:1,gp=frame.getPose(src.gripSpace,ref),rp=frame.getPose(src.targetRaySpace,ref);if(!gp)continue;
-  const p=gp.transform.position;raw[s]=w([p.x,p.y,p.z]);if(rp){handDir[s]=rotY(qf(rp.transform.orientation,[0,0,-1]),me.yaw)}
+  const p=gp.transform.position;raw[s]=w([p.x,p.y,p.z]);handQ[s]=gp.transform.orientation;if(rp){handDir[s]=rotY(qf(rp.transform.orientation,[0,0,-1]),me.yaw)}
   const pad=src.gamepad;if(pad){const b=i=>pad.buttons[i]&&pad.buttons[i].pressed?1:0,c=ctrl[s],trig=b(0),grip=b(1);
    if(trig&&!c.trig){const r=rayPanels(raw[s],handDir[s]);if(r){r.b.act();sfx('click')}}
    if(grip&&!c.grip&&screen==='game')grabStart(s);if(!grip&&c.grip)grabEnd(s);c.trig=trig;c.grip=grip;c.a=b(4)||trig;
@@ -428,8 +438,6 @@ function drawPlayer(p,local){const I=p.inj,col=COLORS[p.color]||COLORS.orange,K=
 function drawItem(it){if(it.back>now)return;
  if(it.type==='lighter'){const d=it.dir;rod(add(it.p,mul(d,-.03)),add(it.p,mul(d,.06)),.017,[.65,.66,.7]);rod(add(it.p,mul(d,.06)),add(it.p,mul(d,.075)),.011,[.2,.2,.2]);
   if(it.lit){const t=add(it.p,mul(d,.1+.01*Math.sin(now*40)));ball(t,.022,[1,.55,0],0);ball(add(t,[0,.02,0]),.014,[1,.95,.4],0)}return}
- if(it.type==='saw'){const d=it.dir,x=norm(cross(d,[0,1,0])),u=cross(x,d),bc=add(it.p,mul(d,.15));rod(add(it.p,mul(d,-.08)),add(it.p,mul(d,.06)),.03,[.15,.15,.15]);
-  draw(BALL,basis(mul(x,.11),mul(u,.11),mul(d,.008),bc),[.8,.82,.86]);for(let i=0;i<10;i++){const a=i*.628+(it.lit?now*30:0);ball(add(bc,add(mul(x,Math.cos(a)*.115),mul(u,Math.sin(a)*.115))),.012,[.3,.3,.3])}return}
 if(it.type==='band'){box(it.p,[.16,.1,.1],[.97,.97,.97]);box(it.p,[.05,.105,.105],[.85,.05,.05]);return}
  const d=it.dir,a=add(it.p,mul(d,-.06)),b=add(it.p,mul(d,.1)),c=add(it.p,mul(d,.38));rod(a,b,.025,[.08,.08,.08]);const x=norm(cross(d,[0,1,0])),u=cross(x,d);draw(CUBE,basis(mul(x,.012),mul(u,.06),sub(c,b),lerp(b,c,.5)),[.86,.88,.92])}
 function label(text,c,right,up,w,h,bg){draw(QUAD,basis(mul(right,w),mul(up,h),cross(right,up),c),[1,1,1],0,textTex(text,w,h,bg))}
@@ -443,19 +451,20 @@ function world(){
  for(const d of debris){if(d.core)ball(d.p,d.size,[.1,1,.9],0);else box(d.p,[d.size,d.size*.6,d.size*.8],d.col,d.rot)}
  for(const d of drops)ball(d.p,.018,PAINT);for(const s of sparks)box(s.p,[.025,.025,.025],[.75,.92,1],0,0);
  for(const it of items)drawItem(it);
+ {const c=SAW.c,spin=now*(18);box([c[0],.12,c[2]],[.5,.24,.9],[.25,.25,.28]);draw(BALL,basis([.012*0+.015,0,0],[0,SAW.R,0],[0,0,SAW.R],c),[.78,.8,.85]);for(let i=0;i<16;i++){const a=i*Math.PI/8+spin,y=c[1]+Math.sin(a)*(SAW.R+.02),z=c[2]+Math.cos(a)*(SAW.R+.02);if(y>0)box([c[0],y,z],[.03,.07,.07],[.3,.3,.33],a)}}
  box([-4,1.55,-1.41],[1.5,.95,.08],[.08,.08,.09]);box([-4,.65,-1.41],[.1,.9,.1],[.15,.15,.16]);box([-4,.28,-.7],[1.8,.1,1.2],[.18,.18,.2]);
  for(const p of others.values())if(p.head)drawPlayer(p,false)}
 const MIR={c:[-2,1.3,.77],w:1.7,h:2.1};let useStencil=false;
 function reflect(p){const R=v=>[v[0],v[1],2*MIR.c[2]-v[2]],mc=c=>c&&(c.n?c.n.map(k=>R(k.p)):c.map(R)),I=p.inj;
  return{...p,local:false,head:R(p.head),fwd:[p.fwd[0],p.fwd[1],-p.fwd[2]],hands:[R(p.hands[1]),R(p.hands[0])],chains:[mc(p.chains[1]),mc(p.chains[0]),mc(p.chains[2])],by:Math.PI-bodyYaw(p),
   inj:{...I,sev:[I.sev[1],I.sev[0]],brk:[I.brk[1],I.brk[0]],cuts:I.cuts.map(c=>({...c,s:1-c.s})),patch:I.patch.map(c=>({...c,s:1-c.s}))}}}
-function mirrorPass(){if(!useStencil)return;const q=(y0,y1,col)=>draw(QUAD,basis([MIR.w,0,0],[0,y1-y0,0],[0,0,1],[MIR.c[0],(y0+y1)/2,MIR.c[2]]),col,0);
+function mirrorPass(eye){if(eye[2]<MIR.c[2]+.05)return;const q=(y0,y1,col)=>draw(QUAD,basis([MIR.w,0,0],[0,y1-y0,0],[0,0,1],[MIR.c[0],(y0+y1)/2,MIR.c[2]]),col,0);
  const y0=MIR.c[1]-MIR.h/2,y1=MIR.c[1]+MIR.h/2;
- gl.disable(gl.BLEND);gl.enable(gl.STENCIL_TEST);gl.stencilFunc(gl.ALWAYS,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
- gl.colorMask(false,false,false,false);gl.depthMask(false);q(y0,y1,[0,0,0,1]);gl.colorMask(true,true,true,true);
- gl.stencilFunc(gl.EQUAL,1,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);gl.depthFunc(gl.ALWAYS);q(y0,1.6,[.5,.52,.56,1]);q(1.6,y1,[.62,.74,.86,1]);gl.depthFunc(gl.LESS);gl.depthMask(true);
+ gl.disable(gl.BLEND);gl.depthMask(false);q(y0,1.6,[.5,.52,.56,1]);q(1.6,y1,[.62,.74,.86,1]);gl.depthMask(true);
+ // the reflected people are drawn behind the glass, and the shader throws away anything outside the glass frame
+ gl.uniform1f(U.mir,1);gl.uniform3f(U.eye,eye[0],eye[1],eye[2]);gl.uniform4f(U.mr,MIR.c[0],MIR.c[1],MIR.w/2,MIR.h/2);gl.uniform1f(U.mz,MIR.c[2]);
  for(const p of[me,...others.values()])if(p.head&&p.head[2]>MIR.c[2]&&!(p===me&&me.inj.flat))drawPlayer(reflect(p),false);
- gl.disable(gl.STENCIL_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);q(y0,y1,[1,1,1,.1]);gl.depthMask(true)}
+ gl.uniform1f(U.mir,0);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);q(y0,y1,[1,1,1,.1]);gl.depthMask(true)}
 function overlay(){
  const pns=panels();
  for(const pn of pns)for(const b of pn.buttons){const c=add(add(pn.c,mul(pn.right,b.x)),mul(pn.up,b.y)),key=pn.c.join()+b.x+','+b.y,on=b.act&&hover.includes(key);
@@ -470,7 +479,7 @@ function renderView(proj,view,vp,target,eye){
  else{gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.enable(gl.SCISSOR_TEST);gl.scissor(vp.x,vp.y,vp.width,vp.height);gl.clearColor(.55,.68,.8,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);gl.disable(gl.SCISSOR_TEST);bind();world();
   if(!me.inj.dead||!me.inj.flat)drawPlayer(me,true);
   for(const s of[0,1]){const g=me.grab[s];if(g&&g.stretch>.15&&g.pt)wires(g.pt,me.hands[s])}
-  mirrorPass()}
+  mirrorPass(eye)}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
  if(!xrSession)return; // on a flat screen only the blurred map shows
  overlay();
@@ -516,7 +525,7 @@ function xrLoop(t,frame){const s=frame.session;s.requestAnimationFrame(xrLoop);s
   const rigInv=[c,0,sn,0,0,1,0,0,-sn,0,c,0,-(c*r[0]-sn*r[2]),-r[1],-(sn*r[0]+c*r[2]),1];
   renderView(v.projectionMatrix,mm(v.transform.inverse.matrix,rigInv),layer.getViewport(v),layer.framebuffer,eye)}}
 document.getElementById('vr').onclick=async()=>{const b=document.getElementById('vr');getMic();try{
- const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await gl.makeXRCompatible();s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{stencil:true})});
+ const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await gl.makeXRCompatible();s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl)});
  try{xrSpace=await s.requestReferenceSpace('local-floor')}catch(e){xrSpace=await s.requestReferenceSpace('local')}
  xrSession=s;screen='menu';s.addEventListener('end',()=>{xrSession=null;leave();screen='menu';requestAnimationFrame(flat)});s.requestAnimationFrame(xrLoop)}
  catch(e){b.textContent='NO VR HEADSET FOUND';setTimeout(()=>b.textContent='ENTER VR',2500)}};
